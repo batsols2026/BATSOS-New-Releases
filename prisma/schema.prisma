@@ -1,0 +1,121 @@
+// Prisma schema for a Postgres deployment of BATPOS Ledger
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  name      String
+  pinHash   String
+  role      String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  // relations
+  khataTransactions KhataTransaction[]
+}
+
+model Customer {
+  id        Int      @id @default(autoincrement())
+  name      String
+  phone     String?
+  address   String?
+  balance   BigInt   @default(0)
+  createdAt DateTime @default(now())
+  // relations
+  khataTransactions KhataTransaction[]
+  ledgerTransactions LedgerTransaction[]
+  creditLimit        CreditLimit?
+}
+
+model Supplier {
+  id        Int      @id @default(autoincrement())
+  name      String
+  contact   String?
+  address   String?
+  balance   BigInt   @default(0)
+  createdAt DateTime @default(now())
+}
+
+model LedgerTransaction {
+  id           Int      @id @default(autoincrement())
+  customerId   Int?
+  supplierId   Int?
+  saleId       Int?
+  paymentId    Int?
+  type         String
+  reference    String?
+  amount       BigInt
+  balanceAfter BigInt?
+  details      String?
+  createdAt    DateTime @default(now())
+}
+
+model KhataTransaction {
+  id         Int      @id @default(autoincrement())
+  customerId Int
+  amount     BigInt
+  cashierId  Int
+  notes      String?
+  createdAt  DateTime @default(now())
+}
+
+model Payment {
+  id         Int      @id @default(autoincrement())
+  customerId Int?
+  supplierId Int?
+  amount     BigInt
+  method     String?
+  cashierId  Int?
+  notes      String?
+  createdAt  DateTime @default(now())
+}
+
+model PaymentAllocation {
+  id                  Int @id @default(autoincrement())
+  paymentId           Int
+  ledgerTransactionId Int
+  amount              BigInt
+}
+
+model Installment {
+  id           Int      @id @default(autoincrement())
+  customerId   Int
+  totalAmount  BigInt
+  paidAmount   BigInt  @default(0)
+  installments Int
+  frequency    String
+  nextDueAt    DateTime?
+  status       String  @default("active")
+  createdAt    DateTime @default(now())
+}
+
+model CreditLimit {
+  id          Int @id @default(autoincrement())
+  customerId  Int @unique
+  limitAmount BigInt
+  enabled     Boolean @default(false)
+  createdAt   DateTime @default(now())
+}
+
+model RecoveryLog {
+  id          Int @id @default(autoincrement())
+  customerId  Int
+  action      String
+  performedBy Int?
+  notes       String?
+  createdAt   DateTime @default(now())
+}
+
+model AuditLog {
+  id        Int @id @default(autoincrement())
+  userId    Int?
+  action    String
+  context   String?
+  createdAt DateTime @default(now())
+}

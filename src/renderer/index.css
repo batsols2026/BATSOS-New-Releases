@@ -1,0 +1,402 @@
+[data-theme="light"] .fixed.inset-0.z-50 .bg-red-900\/20,
+[data-theme="light"] .fixed.inset-0.z-50 .bg-red-900\/20 * {
+  background-color: #fff5f5 !important;
+  color: #7f1d1d !important;
+}
+
+[data-theme="light"] .fixed.inset-0.z-50 .bg-red-900\/20 .list-disc li {
+  color: #6b1212 !important;
+}
+
+[data-theme="light"] .fixed.inset-0.z-50 .text-red-200,
+[data-theme="light"] .fixed.inset-0.z-50 .text-red-300,
+[data-theme="light"] .fixed.inset-0.z-50 .text-red-200\/80 {
+  color: #7f1d1d !important;
+}
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ── Base overrides ── */
+@layer base {
+  *, *::before, *::after { box-sizing: border-box; }
+
+  html {
+    font-family: 'Inter', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #0f172a; /* surface-900 */
+    color: #e2e8f0;
+    overflow: hidden; /* Electron window — no body scroll */
+  }
+
+  /* Remove default input/select styles */
+  input, select, textarea {
+    outline: none;
+  }
+
+  /* Scrollbar styling — dark theme */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: #475569; }
+
+  /* Native date input dark mode */
+  input[type="date"]::-webkit-calendar-picker-indicator {
+    filter: invert(0.8);
+    cursor: pointer;
+  }
+
+  /* Select arrow dark mode */
+  select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%2394a3b8' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+    padding-right: 28px;
+    appearance: none;
+    -webkit-appearance: none;
+  }
+}
+
+/* ── Custom component classes ── */
+@layer components {
+
+  /* Tables — no rounded corners */
+  .table-cell-pkr {
+    @apply text-right font-mono tabular-nums;
+  }
+
+  /* Status badges */
+  .badge-completed {
+    @apply bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-xs px-2 py-0.5 rounded font-bold uppercase;
+  }
+  .badge-voided {
+    @apply bg-red-500/20 text-red-400 border border-red-500/30 text-xs px-2 py-0.5 rounded font-bold uppercase;
+  }
+  .badge-refunded {
+    @apply bg-amber-500/20 text-amber-400 border border-amber-500/30 text-xs px-2 py-0.5 rounded font-bold uppercase;
+  }
+
+  /* Report section header */
+  .section-heading {
+    @apply text-lg font-semibold text-slate-100;
+  }
+
+  /* Neutral card */
+  .report-card {
+    @apply bg-surface-800 border border-surface-700 rounded-card;
+  }
+
+  /* Chart container */
+  .chart-container {
+    @apply relative h-56 w-full;
+  }
+
+  /* Loading skeleton */
+  .skeleton-line {
+    @apply h-4 rounded bg-surface-700 animate-skeleton;
+  }
+
+  /* PKR value in tables */
+  .pkr-value {
+    @apply font-mono text-right tabular-nums text-pkr;
+  }
+}
+
+/* ── Utilities ── */
+@layer utilities {
+  /* Urdu RTL text */
+  .urdu {
+    font-family: 'Noto Nastaliq Urdu', serif;
+    direction: rtl;
+    unicode-bidi: embed;
+  }
+
+  /* Electron drag region — titlebar */
+  .electron-drag {
+    -webkit-app-region: drag;
+  }
+  .electron-no-drag {
+    -webkit-app-region: no-drag;
+  }
+
+  /* Prevent text selection on UI elements */
+  .no-select {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* Tabular numbers for PKR amounts */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* ── Chart.js specific overrides ── */
+canvas {
+  max-width: 100%;
+}
+
+/* ── Modal backdrop blur support ── */
+.backdrop-blur-sm {
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+/* ── Transition durations ── */
+.transition-colors { transition-duration: 150ms; }
+.transition-all    { transition-duration: 200ms; }
+
+/* ════════════════════════════════════════════════
+   DAY (LIGHT) THEME
+   Applied when <html data-theme="light">
+   ════════════════════════════════════════════════ */
+
+/* -- Global transition ----------------------------------------- */
+[data-theme="light"] * {
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.15s ease;
+}
+
+/* -- Body defaults --------------------------------------------- */
+[data-theme="light"] body {
+  background-color: #f0f4f8;
+  color: #1e293b;
+}
+
+/* ── Slate background overrides ─────────────────────────────────
+   Map every dark slate shade to a corresponding light value      */
+[data-theme="light"] .bg-slate-950   { background-color: #e2e8f0 !important; }
+[data-theme="light"] .bg-slate-900   { background-color: #f8fafc !important; }
+[data-theme="light"] .bg-slate-800   { background-color: #e9eef4 !important; }
+[data-theme="light"] .bg-slate-700   { background-color: #dde4ed !important; }
+[data-theme="light"] .bg-slate-600   { background-color: #c8d3e0 !important; }
+
+/* opacity variants */
+[data-theme="light"] .bg-slate-950\/30  { background-color: rgba(226,232,240,0.60) !important; }
+[data-theme="light"] .bg-slate-900\/50  { background-color: rgba(248,250,252,0.85) !important; }
+[data-theme="light"] .bg-slate-900\/60  { background-color: rgba(248,250,252,0.90) !important; }
+[data-theme="light"] .bg-slate-900\/80  { background-color: rgba(248,250,252,0.95) !important; }
+[data-theme="light"] .bg-slate-800\/20  { background-color: rgba(233,238,244,0.45) !important; }
+[data-theme="light"] .bg-slate-800\/30  { background-color: rgba(233,238,244,0.55) !important; }
+[data-theme="light"] .bg-slate-800\/40  { background-color: rgba(233,238,244,0.65) !important; }
+[data-theme="light"] .bg-slate-800\/50  { background-color: rgba(233,238,244,0.80) !important; }
+[data-theme="light"] .bg-slate-800\/60  { background-color: rgba(233,238,244,0.88) !important; }
+[data-theme="light"] .bg-slate-800\/80  { background-color: rgba(233,238,244,0.95) !important; }
+
+/* surface custom tokens */
+[data-theme="light"] .bg-surface-500   { background-color: #ecf2f7 !important; }
+[data-theme="light"] .bg-surface-600   { background-color: #dbe3ec !important; }
+[data-theme="light"] .bg-surface-700   { background-color: #d4dce6 !important; }
+[data-theme="light"] .bg-surface-800   { background-color: #e9eef4 !important; }
+[data-theme="light"] .bg-surface-900   { background-color: #f8fafc !important; }
+[data-theme="light"] .bg-surface-950   { background-color: #e2e8f0 !important; }
+[data-theme="light"] .bg-surface-800\/20 { background-color: rgba(233,238,244,0.35) !important; }
+[data-theme="light"] .bg-surface-800\/30 { background-color: rgba(233,238,244,0.45) !important; }
+[data-theme="light"] .bg-surface-800\/40 { background-color: rgba(233,238,244,0.55) !important; }
+[data-theme="light"] .bg-surface-800\/50 { background-color: rgba(233,238,244,0.70) !important; }
+[data-theme="light"] .bg-surface-800\/60 { background-color: rgba(233,238,244,0.82) !important; }
+[data-theme="light"] .bg-surface-800\/80 { background-color: rgba(233,238,244,0.93) !important; }
+[data-theme="light"] .bg-surface-900\/50 { background-color: rgba(248,250,252,0.80) !important; }
+[data-theme="light"] .bg-surface-900\/60 { background-color: rgba(248,250,252,0.88) !important; }
+
+/* ── Text colour overrides ──────────────────────────────────────
+   All text must remain readable (≥ 4.5:1 contrast on light bg)  */
+[data-theme="light"] .text-white        { color: #0f172a !important; }
+[data-theme="light"] .text-slate-100    { color: #0f172a !important; }
+[data-theme="light"] .text-slate-200    { color: #1e293b !important; }
+[data-theme="light"] .text-slate-300    { color: #334155 !important; }
+[data-theme="light"] .text-slate-400    { color: #334155 !important; }
+[data-theme="light"] .text-slate-500    { color: #475569 !important; }
+[data-theme="light"] .text-slate-600    { color: #64748b !important; }
+
+/* surface text tokens */
+[data-theme="light"] .text-surface-400  { color: #475569 !important; }
+[data-theme="light"] .text-surface-500  { color: #64748b !important; }
+
+/* Fix text-slate-300 used in DataTable cells — must be readable */
+[data-theme="light"] .text-slate-300    { color: #334155 !important; }
+
+/* ── Border overrides ───────────────────────────────────────────*/
+[data-theme="light"] .border-slate-600    { border-color: #94a3b8 !important; }
+[data-theme="light"] .border-slate-700    { border-color: #c8d3e0 !important; }
+[data-theme="light"] .border-slate-800    { border-color: #dde4ed !important; }
+[data-theme="light"] .border-white\/5     { border-color: rgba(15,23,42,0.08) !important; }
+[data-theme="light"] .border-surface-800  { border-color: #dde4ed !important; }
+[data-theme="light"] .border-surface-700  { border-color: #c8d3e0 !important; }
+[data-theme="light"] .border-surface-700\/50 { border-color: rgba(200,211,224,0.60) !important; }
+[data-theme="light"] .border-surface-800\/50 { border-color: rgba(221,228,237,0.60) !important; }
+/* opacity variants */
+[data-theme="light"] .border-slate-700\/50 { border-color: rgba(200,211,224,0.70) !important; }
+[data-theme="light"] .border-slate-800\/50 { border-color: rgba(221,228,237,0.70) !important; }
+
+/* ── Inputs, selects, textareas ─────────────────────────────────
+   Ensure good contrast for form controls                         */
+[data-theme="light"] input,
+[data-theme="light"] select,
+[data-theme="light"] textarea {
+  background-color: #ffffff !important;
+  color: #1e293b !important;
+  border-color: #c8d3e0 !important;
+}
+[data-theme="light"] input::placeholder,
+[data-theme="light"] textarea::placeholder {
+  color: #94a3b8 !important;
+}
+[data-theme="light"] input:focus,
+[data-theme="light"] select:focus,
+[data-theme="light"] textarea:focus {
+  border-color: #6366f1 !important;
+  box-shadow: 0 0 0 3px rgba(99,102,241,0.12);
+}
+
+/* ── Scrollbars ─────────────────────────────────────────────────*/
+[data-theme="light"] ::-webkit-scrollbar-thumb       { background: #cbd5e1; }
+[data-theme="light"] ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+/* ── Sidebar nav ────────────────────────────────────────────────*/
+[data-theme="light"] nav {
+  background-color: #e8edf2 !important;
+  border-color: #c8d3e0 !important;
+}
+
+/* ── Tables ─────────────────────────────────────────────────────*/
+[data-theme="light"] table th {
+  color: #475569 !important;
+}
+[data-theme="light"] table td {
+  color: #1e293b !important;
+}
+[data-theme="light"] .divide-y > * + * {
+  border-color: #dde4ed !important;
+}
+
+/* ── Shadows ────────────────────────────────────────────────────*/
+[data-theme="light"] .shadow-2xl {
+  box-shadow: 0 20px 40px -8px rgba(15,23,42,0.12), 0 4px 16px -4px rgba(15,23,42,0.08) !important;
+}
+[data-theme="light"] .shadow-md {
+  box-shadow: 0 4px 6px -1px rgba(15,23,42,0.08), 0 2px 4px -2px rgba(15,23,42,0.06) !important;
+}
+[data-theme="light"] .shadow-lg {
+  box-shadow: 0 10px 15px -3px rgba(15,23,42,0.10), 0 4px 6px -4px rgba(15,23,42,0.07) !important;
+}
+
+/* ── Date / select indicator fixes ─────────────────────────────*/
+[data-theme="light"] input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: none;
+}
+[data-theme="light"] select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%2364748b' d='M6 8L1 3h10z'/%3E%3C/svg%3E") !important;
+}
+
+/* ── Hover state adjustments ────────────────────────────────────*/
+[data-theme="light"] .hover\:bg-slate-700\/50:hover  { background-color: rgba(200,211,224,0.50) !important; }
+[data-theme="light"] .hover\:bg-slate-700:hover       { background-color: #c8d3e0 !important; }
+[data-theme="light"] .hover\:bg-slate-800:hover       { background-color: #dde4ed !important; }
+[data-theme="light"] .hover\:bg-slate-700\/40:hover   { background-color: rgba(200,211,224,0.40) !important; }
+
+/* ── Backdrop blur ──────────────────────────────────────────────*/
+[data-theme="light"] .backdrop-blur-md {
+  backdrop-filter: blur(12px) brightness(1.02);
+  -webkit-backdrop-filter: blur(12px) brightness(1.02);
+}
+[data-theme="light"] .backdrop-blur-sm {
+  backdrop-filter: blur(4px) brightness(1.02);
+  -webkit-backdrop-filter: blur(4px) brightness(1.02);
+}
+
+/* ── Modal overlays ─────────────────────────────────────────────
+   Keep modals with their own dark background (PIN pads etc.)    */
+[data-theme="light"] .bg-slate-900.border.rounded-2xl,
+[data-theme="light"] .bg-slate-900.border.rounded-3xl {
+  background-color: #ffffff !important;
+  color: #1e293b !important;
+}
+/* Override text inside modal panels */
+[data-theme="light"] .bg-slate-800.rounded-xl,
+[data-theme="light"] .bg-slate-800\/60.rounded-xl {
+  background-color: #f1f5f9 !important;
+}
+
+/* Danger / reset modals: make text readable on pale red backgrounds */
+[data-theme="light"] .bg-red-900\/20 {
+  background-color: #fff5f5 !important;
+}
+[data-theme="light"] .text-red-200,
+[data-theme="light"] .text-red-300 {
+  color: #7f1d1d !important;
+}
+[data-theme="light"] .text-red-400 {
+  color: #b91c1c !important;
+}
+/* List items use text-red-300/80 which is a separate Tailwind class */
+[data-theme="light"] .text-red-300\/80 {
+  color: rgba(127, 29, 29, 0.90) !important;
+}
+[data-theme="light"] .border-red-700\/30,
+[data-theme="light"] .border-red-700\/20,
+[data-theme="light"] .border-red-700\/40 {
+  border-color: rgba(127,29,29,0.12) !important;
+}
+[data-theme="light"] button.bg-red-700, [data-theme="light"] .bg-red-700 {
+  background-color: #b91c1c !important;
+  color: #fff !important;
+}
+[data-theme="light"] .hover\:bg-red-600:hover {
+  background-color: #dc2626 !important;
+}
+/* Danger Zone section container and modal warning boxes */
+[data-theme="light"] .bg-red-500\/5 {
+  background-color: #fff1f2 !important;
+}
+[data-theme="light"] .bg-red-500\/10 {
+  background-color: #ffe4e6 !important;
+}
+[data-theme="light"] .bg-red-500\/20 {
+  background-color: #fecdd3 !important;
+}
+[data-theme="light"] .border-red-500\/20 {
+  border-color: rgba(239, 68, 68, 0.40) !important;
+}
+[data-theme="light"] .border-red-500\/30 {
+  border-color: rgba(239, 68, 68, 0.55) !important;
+}
+
+/* ── Product card specifics (Checkout) ──────────────────────────*/
+[data-theme="light"] .bg-slate-800\/40 {
+  background-color: rgba(233,238,244,0.75) !important;
+}
+[data-theme="light"] .bg-slate-900\/60 {
+  background-color: rgba(248,250,252,0.90) !important;
+}
+[data-theme="light"] .bg-slate-900\/30 {
+  background-color: rgba(248,250,252,0.55) !important;
+}
+
+/* ── Keyboard shortcut chips ────────────────────────────────────*/
+[data-theme="light"] kbd {
+  color: #6366f1 !important;
+}
+
+/* ── Login page — keep dark on light ───────────────────────────*/
+[data-theme="light"] .bg-slate-950 {
+  background-color: #1e293b !important;
+}
+
+/* ── Toggle switch track ────────────────────────────────────────*/
+[data-theme="light"] .theme-switch-label { color: #475569 !important; }
+
+/* Theme switch specific adjustments for better visibility */
+[data-theme="light"] .theme-switch-track {
+  background: linear-gradient(90deg,#fff7ed,#fff1c7) !important;
+  border-color: rgba(99,102,241,0.14) !important;
+}
+[data-theme="light"] .theme-switch-thumb {
+  background: #ffffff !important;
+  box-shadow: 0 6px 18px rgba(2,6,23,0.06) !important;
+}

@@ -1,0 +1,16 @@
+node_modules/
+dist/
+dist-electron/
+build/
+.env
+*.exe
+*.zip
+*.log
+.DS_Store
+release/
+out/
+coverage/
+dist-electron-Downloader/
+.claude/
+.agents/
+MACOS Setup/*.dmg

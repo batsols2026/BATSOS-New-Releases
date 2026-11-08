@@ -1,0 +1,46 @@
+{
+  "app": {
+    "name": "BATPOS",
+    "version": "2.0.0"
+  },
+  "ports": {
+    "httpBridge": 9173,
+    "vite": 5173
+  },
+  "windows": {
+    "checkout": {
+      "width": 1400,
+      "height": 900,
+      "minWidth": 1024,
+      "minHeight": 768
+    }
+  },
+  "security": {
+    "loginAttempts": {
+      "maxFailures": 5,
+      "lockoutMinutes": 5
+    },
+    "pinLength": 4
+  },
+  "timeouts": {
+    "barcodeScan": 1800,
+    "searchDebounce": 300,
+    "printDelay": 300,
+    "toastDuration": 3000
+  },
+  "tax": {
+    "defaultRate": 17,
+    "fbrEnabled": true
+  },
+  "pagination": {
+    "defaultPageSize": 50,
+    "maxPageSize": 200
+  },
+  "licensing": {
+    "adminPanelUrl": "https://batpos-admin-pannel-main.vercel.app",
+    "gracePeriodDays": 7,
+    "fullLockoutDays": 30,
+    "heartbeatIntervalHours": 24,
+    "validationCacheDays": 7
+  }
+}

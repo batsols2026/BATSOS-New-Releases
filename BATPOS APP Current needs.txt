@@ -1,0 +1,30 @@
+Issues That need attention:
+
+1: Slow/No Marketing:
+trying 
+
+
+
+App:
+-Settings: 
+1: Missing Role & Access Management for Manager. 
+2: Product Catalogue & Updates Sections not Working 
+-In Reports:
+✅ FIXED (2026-10-09): Default time range in Analytics, Sales History, Top Products, Cashier Performance, GST Report, Export Center — all now default to "All Time".
+-Ledger:
+✅ FIXED (2026-10-09): Dashboard, Expenses, Suppliers — all now default to "All Time".
+✅ FIXED (2026-10-09): Bulk Buy Full Credit label changed from "30 days" to "Open" — no expiry stored in backend (was already open balance, just label was misleading).
+3: Aging reports doesn't seem to be working — needs investigation
+
+-FBR integration
+-Cloud Backup:
+Optional Addition for $4.99/month.
+   
+-Legalities/Formalities & Documentations for monetization
+
+-Properly developed pricing plans:
+Without Cloud Backup: $100 (One Time)
+With cloud backup: $100(one time)+$5/month
+
+-Branding changes as BATSOS- Shop Operating system & Developed Accordingly.
+

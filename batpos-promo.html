@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BATPOS — Shop Management Software for Pakistani Businesses</title>
+  <meta name="description" content="BATPOS is a complete POS & shop management system for Pakistani shopkeepers. One-time price. Works offline. Includes checkout, inventory, khata, and reports." />
+  <style>
+    :root {
+      --ink: #0f1623;
+      --ink-light: #4a5568;
+      --accent: #1a6ef5;
+      --accent-dark: #1457cc;
+      --accent-light: #e8f0fe;
+      --green: #16a34a;
+      --green-light: #dcfce7;
+      --bg: #ffffff;
+      --surface: #f8fafc;
+      --border: #e2e8f0;
+      --whatsapp: #25d366;
+      --whatsapp-dark: #128c7e;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.6;
+      font-size: 16px;
+    }
+
+    /* ── Layout ── */
+    .container { max-width: 680px; margin: 0 auto; padding: 0 20px; }
+    section { padding: 40px 0; }
+
+    /* ── Top bar ── */
+    .topbar {
+      background: var(--ink);
+      color: white;
+      text-align: center;
+      padding: 10px 20px;
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+    }
+    .topbar span { color: #facc15; }
+
+    /* ── Hero ── */
+    .hero {
+      background: linear-gradient(180deg, #0f1623 0%, #1a2540 100%);
+      color: white;
+      padding: 60px 20px 50px;
+      text-align: center;
+    }
+    .hero .badge {
+      display: inline-block;
+      background: rgba(26,110,245,0.25);
+      border: 1px solid rgba(26,110,245,0.4);
+      color: #93c5fd;
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      padding: 5px 14px;
+      border-radius: 100px;
+      margin-bottom: 20px;
+    }
+    .hero h1 {
+      font-size: clamp(26px, 7vw, 40px);
+      font-weight: 700;
+      line-height: 1.2;
+      margin-bottom: 16px;
+      letter-spacing: -0.02em;
+    }
+    .hero h1 em { color: #60a5fa; font-style: normal; }
+    .hero .subtitle {
+      font-size: 17px;
+      color: #94a3b8;
+      max-width: 520px;
+      margin: 0 auto 28px;
+      line-height: 1.6;
+    }
+    .hero .urdu-line {
+      font-size: 18px;
+      color: #e2e8f0;
+      direction: rtl;
+      margin-bottom: 32px;
+      font-family: 'Noto Nastaliq Urdu', 'Amiri', serif;
+      line-height: 2;
+    }
+    .btn-hero {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--whatsapp);
+      color: white;
+      font-size: 16px;
+      font-weight: 700;
+      padding: 14px 28px;
+      border-radius: 12px;
+      text-decoration: none;
+      border: none;
+      cursor: pointer;
+      transition: background 0.2s;
+      box-shadow: 0 4px 20px rgba(37,211,102,0.4);
+    }
+    .btn-hero:hover { background: var(--whatsapp-dark); }
+    .btn-hero svg { width: 22px; height: 22px; flex-shrink: 0; }
+    .hero-sub { font-size: 13px; color: #64748b; margin-top: 14px; }
+
+    /* ── Problem bar ── */
+    .problem-bar {
+      background: #fffbeb;
+      border-top: 3px solid #f59e0b;
+      border-bottom: 3px solid #f59e0b;
+      padding: 20px;
+      text-align: center;
+    }
+    .problem-bar p {
+      font-size: 15px;
+      color: #92400e;
+      max-width: 560px;
+      margin: 0 auto;
+      font-weight: 500;
+    }
+
+    /* ── Pain points ── */
+    .pain-section { background: var(--surface); }
+    .pain-section h2 {
+      font-size: 22px;
+      font-weight: 700;
+      text-align: center;
+      margin-bottom: 8px;
+    }
+    .pain-section .sub {
+      text-align: center;
+      color: var(--ink-light);
+      font-size: 14px;
+      margin-bottom: 28px;
+    }
+    .pain-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .pain-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      background: white;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+    .pain-icon {
+      font-size: 22px;
+      flex-shrink: 0;
+      line-height: 1;
+      margin-top: 2px;
+    }
+    .pain-item strong { display: block; font-size: 14px; font-weight: 600; color: var(--ink); }
+    .pain-item span { font-size: 13px; color: var(--ink-light); }
+
+    /* ── Solution ── */
+    .solution-section h2 {
+      font-size: 22px;
+      font-weight: 700;
+      text-align: center;
+      margin-bottom: 8px;
+    }
+    .solution-section .sub {
+      text-align: center;
+      color: var(--ink-light);
+      font-size: 14px;
+      margin-bottom: 28px;
+    }
+    .features-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    @media (max-width: 480px) { .features-grid { grid-template-columns: 1fr; } }
+    .feature-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .feature-card .icon { font-size: 26px; margin-bottom: 8px; }
+    .feature-card h3 { font-size: 14px; font-weight: 700; margin-bottom: 4px; }
+    .feature-card p { font-size: 13px; color: var(--ink-light); line-height: 1.5; }
+
+    /* ── Highlight strip ── */
+    .highlight-strip {
+      background: var(--accent);
+      color: white;
+      padding: 24px 20px;
+      text-align: center;
+    }
+    .highlight-strip h3 { font-size: 18px; font-weight: 700; margin-bottom: 8px; }
+    .highlight-strip p { font-size: 14px; opacity: 0.85; max-width: 460px; margin: 0 auto; }
+    .pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+      margin-top: 16px;
+    }
+    .pill {
+      background: rgba(255,255,255,0.15);
+      border: 1px solid rgba(255,255,255,0.3);
+      color: white;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 12px;
+      border-radius: 100px;
+    }
+
+    /* ── Pricing ── */
+    .pricing-section { background: var(--surface); }
+    .pricing-section h2 {
+      font-size: 22px;
+      font-weight: 700;
+      text-align: center;
+      margin-bottom: 28px;
+    }
+    .pricing-card {
+      background: white;
+      border: 2px solid var(--accent);
+      border-radius: 20px;
+      padding: 28px 24px;
+      text-align: center;
+      max-width: 380px;
+      margin: 0 auto;
+      box-shadow: 0 4px 24px rgba(26,110,245,0.12);
+    }
+    .pricing-card .badge-top {
+      display: inline-block;
+      background: var(--accent);
+      color: white;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 4px 12px;
+      border-radius: 100px;
+      margin-bottom: 16px;
+    }
+    .pricing-card .price {
+      font-size: 42px;
+      font-weight: 800;
+      color: var(--ink);
+      letter-spacing: -0.03em;
+      line-height: 1;
+    }
+    .pricing-card .price sup { font-size: 22px; vertical-align: super; }
+    .pricing-card .price-note { font-size: 14px; color: var(--ink-light); margin: 6px 0 20px; }
+    .included-list {
+      list-style: none;
+      text-align: left;
+      margin-bottom: 24px;
+    }
+    .included-list li {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 14px;
+      padding: 7px 0;
+      border-bottom: 1px solid var(--border);
+      color: var(--ink);
+    }
+    .included-list li:last-child { border-bottom: none; }
+    .check { color: var(--green); font-size: 16px; font-weight: 700; flex-shrink: 0; }
+    .btn-buy {
+      display: block;
+      width: 100%;
+      background: var(--accent);
+      color: white;
+      font-size: 16px;
+      font-weight: 700;
+      padding: 15px 24px;
+      border-radius: 12px;
+      text-decoration: none;
+      border: none;
+      cursor: pointer;
+      text-align: center;
+      transition: background 0.2s;
+      margin-bottom: 10px;
+    }
+    .btn-buy:hover { background: var(--accent-dark); }
+    .btn-trial {
+      display: block;
+      width: 100%;
+      background: var(--green-light);
+      color: var(--green);
+      font-size: 15px;
+      font-weight: 700;
+      padding: 13px 24px;
+      border-radius: 12px;
+      text-decoration: none;
+      border: 2px solid var(--green);
+      cursor: pointer;
+      text-align: center;
+      transition: all 0.2s;
+    }
+    .btn-trial:hover { background: var(--green); color: white; }
+    .guarantee {
+      margin-top: 16px;
+      font-size: 12px;
+      color: var(--ink-light);
+      text-align: center;
+    }
+
+    /* ── Why offline matters ── */
+    .offline-section {
+      background: linear-gradient(135deg, #0f1623 0%, #1e3a5f 100%);
+      color: white;
+      padding: 40px 20px;
+    }
+    .offline-section .container { text-align: center; }
+    .offline-section h2 { font-size: 22px; font-weight: 700; margin-bottom: 10px; }
+    .offline-section p { font-size: 15px; color: #94a3b8; max-width: 480px; margin: 0 auto 20px; }
+    .offline-stats {
+      display: flex;
+      justify-content: center;
+      gap: 24px;
+      flex-wrap: wrap;
+      margin-top: 20px;
+    }
+    .stat { text-align: center; }
+    .stat .num { font-size: 32px; font-weight: 800; color: #60a5fa; display: block; }
+    .stat .label { font-size: 12px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em; }
+
+    /* ── Testimonial ── */
+    .testimonial-section { background: #f0fdf4; border-top: 3px solid var(--green); border-bottom: 3px solid var(--green); padding: 32px 20px; }
+    .testimonial-section blockquote {
+      font-size: 16px;
+      font-style: italic;
+      color: var(--ink);
+      max-width: 540px;
+      margin: 0 auto;
+      text-align: center;
+      line-height: 1.7;
+    }
+    .testimonial-section cite {
+      display: block;
+      margin-top: 14px;
+      font-size: 13px;
+      font-style: normal;
+      font-weight: 600;
+      color: var(--green);
+    }
+
+    /* ── Comparison ── */
+    .comparison-section h2 {
+      font-size: 22px;
+      font-weight: 700;
+      text-align: center;
+      margin-bottom: 24px;
+    }
+    .comparison-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .comparison-table th {
+      background: var(--ink);
+      color: white;
+      padding: 12px 14px;
+      text-align: left;
+      font-weight: 600;
+    }
+    .comparison-table th:first-child { border-radius: 8px 0 0 0; }
+    .comparison-table th:last-child { border-radius: 0 8px 0 0; }
+    .comparison-table th.batpos-col { background: var(--accent); }
+    .comparison-table td {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    .comparison-table tr:nth-child(even) td { background: var(--surface); }
+    .yes { color: var(--green); font-weight: 700; }
+    .no { color: #ef4444; font-weight: 700; }
+    .partial { color: #f59e0b; font-weight: 600; }
+
+    /* ── FAQ ── */
+    .faq-section h2 {
+      font-size: 22px;
+      font-weight: 700;
+      text-align: center;
+      margin-bottom: 24px;
+    }
+    .faq-item {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin-bottom: 10px;
+      overflow: hidden;
+    }
+    .faq-q {
+      padding: 15px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink);
+      background: white;
+      cursor: pointer;
+      user-select: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .faq-q .arrow { font-size: 12px; color: var(--accent); transition: transform 0.2s; }
+    .faq-item.open .faq-q .arrow { transform: rotate(180deg); }
+    .faq-a {
+      display: none;
+      padding: 0 16px 15px;
+      font-size: 13px;
+      color: var(--ink-light);
+      line-height: 1.65;
+      background: white;
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+    }
+    .faq-item.open .faq-a { display: block; }
+
+    /* ── Final CTA ── */
+    .final-cta {
+      background: linear-gradient(135deg, #1a6ef5 0%, #0f4fc4 100%);
+      color: white;
+      padding: 50px 20px;
+      text-align: center;
+    }
+    .final-cta h2 { font-size: 26px; font-weight: 800; margin-bottom: 10px; letter-spacing: -0.02em; }
+    .final-cta p { font-size: 15px; opacity: 0.85; max-width: 420px; margin: 0 auto 28px; }
+    .final-cta .urdu { font-size: 17px; direction: rtl; margin-bottom: 28px; opacity: 0.9; }
+    .btn-wa-big {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--whatsapp);
+      color: white;
+      font-size: 18px;
+      font-weight: 800;
+      padding: 16px 32px;
+      border-radius: 14px;
+      text-decoration: none;
+      box-shadow: 0 6px 30px rgba(0,0,0,0.3);
+      transition: background 0.2s;
+    }
+    .btn-wa-big:hover { background: var(--whatsapp-dark); }
+    .btn-wa-big svg { width: 26px; height: 26px; }
+    .final-cta .note { font-size: 13px; opacity: 0.6; margin-top: 16px; }
+
+    /* ── Footer ── */
+    footer {
+      background: var(--ink);
+      color: #64748b;
+      text-align: center;
+      padding: 24px 20px;
+      font-size: 13px;
+    }
+    footer a { color: #93c5fd; text-decoration: none; }
+
+    /* ── WhatsApp float ── */
+    .wa-float {
+      position: fixed;
+      bottom: 24px;
+      right: 20px;
+      z-index: 999;
+      background: var(--whatsapp);
+      color: white;
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 20px rgba(37,211,102,0.5);
+      text-decoration: none;
+      transition: transform 0.2s;
+    }
+    .wa-float:hover { transform: scale(1.1); }
+    .wa-float svg { width: 30px; height: 30px; }
+
+    /* ── Announcement strip ── */
+    .announce {
+      background: #dcfce7;
+      border-bottom: 1px solid #bbf7d0;
+      text-align: center;
+      padding: 10px 16px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #14532d;
+    }
+
+    @media (max-width: 480px) {
+      .hero h1 { font-size: 26px; }
+      .pricing-card .price { font-size: 36px; }
+      .offline-stats { gap: 20px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- Announcement strip -->
+<div class="announce">
+  🎉 Free 7-Day Trial — Try BATPOS at zero cost, no card required
+</div>
+
+<!-- Top bar -->
+<div class="topbar">
+  Pakistan's own shop management software &nbsp;·&nbsp; <span>Works 100% offline</span> &nbsp;·&nbsp; One-time price, no monthly fee
+</div>
+
+<!-- Hero -->
+<section class="hero">
+  <div class="container">
+    <div class="badge">BATPOS — Shop Management System</div>
+    <h1>Run your shop smarter.<br><em>No internet. No monthly fee.</em><br>No hassle.</h1>
+    <p class="subtitle">
+      Complete POS & business management software built specifically for Pakistani shopkeepers. Handles checkout, inventory, khata, and supplier accounts — all in one place.
+    </p>
+    <p class="urdu-line">اپنی دکان کو اسمارٹ بنائیں — ایک بار خریدیں، ہمیشہ استعمال کریں</p>
+    <a class="btn-hero" href="https://wa.me/923XXXXXXXXX?text=Salam%2C%20mujhe%20BATPOS%20ke%20baare%20mein%20jaankari%20chahiye%20%E2%80%94%20free%20trial%20lena%20hai" target="_blank" rel="noopener">
+      <svg viewBox="0 0 24 24" fill="white"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z"/><path d="M12 0C5.373 0 0 5.373 0 12c0 2.123.556 4.115 1.526 5.845L0 24l6.315-1.505A11.945 11.945 0 0012 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 21.818a9.794 9.794 0 01-4.983-1.363l-.357-.213-3.748.894.942-3.637-.233-.375A9.818 9.818 0 012.182 12c0-5.42 4.398-9.818 9.818-9.818S21.818 6.58 21.818 12 17.42 21.818 12 21.818z" fill-rule="evenodd" clip-rule="evenodd"/></svg>
+      WhatsApp pe pocho — Free Trial
+    </a>
+    <p class="hero-sub">Ya directly <a href="https://batsols.com/store" style="color:#60a5fa;">batsols.com/store</a> pe jayen</p>
+  </div>
+</section>
+
+<!-- Problem Bar -->
+<div class="problem-bar">
+  <p>📒 Notebook se hisaab karte ho? Memory se credit track karte ho? Stock kaun count karta hai? — <strong>Yeh sab problems BATPOS solve karta hai.</strong></p>
+</div>
+
+<!-- Pain Points -->
+<section class="pain-section">
+  <div class="container">
+    <h2>Kya yeh problems sound familiar?</h2>
+    <p class="sub">Har din yeh problems paise le ja rahi hain aapki</p>
+    <div class="pain-list">
+      <div class="pain-item">
+        <span class="pain-icon">📓</span>
+        <div>
+          <strong>Notebook register maintain karna padta hai</strong>
+          <span>Sales record, khata, stock — alag alag notebooks mein. Time waste + mistakes guaranteed.</span>
+        </div>
+      </div>
+      <div class="pain-item">
+        <span class="pain-icon">💸</span>
+        <div>
+          <strong>Credit customers ka hisaab yaad nahi rehta</strong>
+          <span>"Bhai mein ne kal de diya tha" — aur aap kuch nahi kar sakte. Khata notebook mein sirf rough numbers hain.</span>
+        </div>
+      </div>
+      <div class="pain-item">
+        <span class="pain-icon">📦</span>
+        <div>
+          <strong>Stock khatam ho jata hai pata nahi lagta</strong>
+          <span>Customer aaya, item nahi — aur supplier se order bhi nahi tha. Sales miss ho gayi.</span>
+        </div>
+      </div>
+      <div class="pain-item">
+        <span class="pain-icon">🤦</span>
+        <div>
+          <strong>Cashier mistakes ka koi record nahi</strong>
+          <span>Din ke end mein cash count match nahi karta. Kisi ne overcharge kiya? Undercharge? Pata nahi.</span>
+        </div>
+      </div>
+      <div class="pain-item">
+        <span class="pain-icon">📊</span>
+        <div>
+          <strong>Mahine ka profit accurately calculate nahi hota</strong>
+          <span>Rough guess toh hai — but exact figures? Kabhi pata nahi lagta kya zyada bik raha hai.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Solution -->
+<section class="solution-section">
+  <div class="container">
+    <h2>BATPOS — Har problem ka ek solution</h2>
+    <p class="sub">Complete shop management software — no monthly fees, no internet required</p>
+    <div class="features-grid">
+      <div class="feature-card">
+        <div class="icon">🖥️</div>
+        <h3>Fast Checkout (POS)</h3>
+        <p>Barcode scan karo ya item search karo — 10 seconds mein receipt print hoti hai. Cash, card, udhaar — sab handle karta hai.</p>
+      </div>
+      <div class="feature-card">
+        <div class="icon">📦</div>
+        <h3>Smart Inventory</h3>
+        <p>Har sale ke baad stock automatically update hota hai. Low stock alerts milti hain before item khatam ho.</p>
+      </div>
+      <div class="feature-card">
+        <div class="icon">👥</div>
+        <h3>Khata / Customer Ledger</h3>
+        <p>Har customer ka exact balance, tarikh ke sath. Print karo customer statement — koi argument nahi.</p>
+      </div>
+      <div class="feature-card">
+        <div class="icon">🏪</div>
+        <h3>Supplier Management</h3>
+        <p>Supplier se udhaar maal liya? Track hoga. Payment ki? Track hogi. Outstanding balance kabhi miss nahi hogi.</p>
+      </div>
+      <div class="feature-card">
+        <div class="icon">📈</div>
+        <h3>Sales Reports</h3>
+        <p>Daily, weekly, monthly reports. Top selling products, peak hours, cashier performance — sab kuch ek screen pe.</p>
+      </div>
+      <div class="feature-card">
+        <div class="icon">🔒</div>
+        <h3>Multi-User Access</h3>
+        <p>Manager alag, cashier alag. Manager dekh sakta hai sab kuch. Cashier sirf checkout karta hai. Full control aapke paas.</p>
+      </div>
+      <div class="feature-card">
+        <div class="icon">🖨️</div>
+        <h3>Thermal Receipt Printing</h3>
+        <p>Thermal printer support built-in. Professional receipts with your shop name, logo, and all details.</p>
+      </div>
+      <div class="feature-card">
+        <div class="icon">📶</div>
+        <h3>Works 100% Offline</h3>
+        <p>Internet na ho toh bhi kaam karta hai. Pakistan mein load shedding ya slow internet — koi masla nahi.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Highlight strip -->
+<div class="highlight-strip">
+  <h3>BATPOS ek baar kharido — hamesha use karo</h3>
+  <p>Koi monthly subscription nahi. Koi per-user fee nahi. Ek baar payment — lifetime use.</p>
+  <div class="pills">
+    <span class="pill">✅ Windows PC</span>
+    <span class="pill">✅ Offline works</span>
+    <span class="pill">✅ Barcode scanner support</span>
+    <span class="pill">✅ Thermal printer support</span>
+    <span class="pill">✅ Urdu/English interface</span>
+    <span class="pill">✅ PKR currency</span>
+    <span class="pill">✅ GST ready</span>
+  </div>
+</div>
+
+<!-- Why offline matters -->
+<div class="offline-section">
+  <div class="container">
+    <h2>Built for Pakistan — Not copied from the West</h2>
+    <p>Most POS software is designed for countries with stable internet and Western payment systems. BATPOS is built from the ground up for how Pakistani businesses actually work.</p>
+    <div class="offline-stats">
+      <div class="stat">
+        <span class="num">0%</span>
+        <span class="label">Internet required</span>
+      </div>
+      <div class="stat">
+        <span class="num">PKR</span>
+        <span class="label">Native currency</span>
+      </div>
+      <div class="stat">
+        <span class="num">0</span>
+        <span class="label">Monthly fees</span>
+      </div>
+      <div class="stat">
+        <span class="num">7 day</span>
+        <span class="label">Free trial</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Comparison table -->
+<section class="comparison-section">
+  <div class="container">
+    <h2>BATPOS vs. other options</h2>
+    <table class="comparison-table">
+      <thead>
+        <tr>
+          <th>Feature</th>
+          <th class="batpos-col">BATPOS ✓</th>
+          <th>Cloud POS</th>
+          <th>Notebook</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Works offline</td>
+          <td class="yes">✓ Yes</td>
+          <td class="no">✗ No</td>
+          <td class="yes">✓ Yes</td>
+        </tr>
+        <tr>
+          <td>One-time price</td>
+          <td class="yes">✓ Yes</td>
+          <td class="no">✗ Monthly</td>
+          <td class="yes">✓ Yes</td>
+        </tr>
+        <tr>
+          <td>Khata / ledger</td>
+          <td class="yes">✓ Digital, full history</td>
+          <td class="partial">~ Partial</td>
+          <td class="no">✗ Manual, error-prone</td>
+        </tr>
+        <tr>
+          <td>Auto stock tracking</td>
+          <td class="yes">✓ Real-time</td>
+          <td class="yes">✓ Yes</td>
+          <td class="no">✗ Manual count</td>
+        </tr>
+        <tr>
+          <td>Supplier management</td>
+          <td class="yes">✓ Built-in</td>
+          <td class="partial">~ Limited</td>
+          <td class="no">✗ Paper</td>
+        </tr>
+        <tr>
+          <td>Sales reports</td>
+          <td class="yes">✓ Detailed</td>
+          <td class="yes">✓ Yes</td>
+          <td class="no">✗ None</td>
+        </tr>
+        <tr>
+          <td>Privacy (data stays local)</td>
+          <td class="yes">✓ 100% local</td>
+          <td class="no">✗ On servers</td>
+          <td class="yes">✓ Physical</td>
+        </tr>
+        <tr>
+          <td>Setup time</td>
+          <td class="yes">✓ 15 minutes</td>
+          <td class="partial">~ 1-2 days</td>
+          <td class="yes">✓ Instant</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- Testimonial placeholder -->
+<div class="testimonial-section">
+  <div class="container">
+    <blockquote>
+      "Pehle din ke end mein cash count karna ek nightmare tha — notebook mein entries galat hoti theen, credit customers ka hisaab yaad nahi rehta tha. BATPOS ke baad sab kuch automatic ho gaya. Ab mein clearly dekh sakta hoon kitna baika aur kitna uthana hai."
+    </blockquote>
+    <cite>— Beta Customer, Lahore (General Store)</cite>
+  </div>
+</div>
+
+<!-- Pricing -->
+<section class="pricing-section">
+  <div class="container">
+    <h2>Clear price. No surprises.</h2>
+    <div class="pricing-card">
+      <span class="badge-top">BATPOS — Full Version</span>
+      <div class="price"><sup>Rs.</sup>9,999</div>
+      <p class="price-note">One-time payment &nbsp;·&nbsp; Lifetime license &nbsp;·&nbsp; Free updates</p>
+      <ul class="included-list">
+        <li><span class="check">✓</span> Complete POS &amp; checkout system</li>
+        <li><span class="check">✓</span> Inventory management with low-stock alerts</li>
+        <li><span class="check">✓</span> Customer khata &amp; ledger</li>
+        <li><span class="check">✓</span> Supplier accounts &amp; purchase tracking</li>
+        <li><span class="check">✓</span> Sales reports (daily / weekly / monthly)</li>
+        <li><span class="check">✓</span> Multi-user roles (manager + cashier)</li>
+        <li><span class="check">✓</span> Barcode &amp; thermal printer support</li>
+        <li><span class="check">✓</span> Works 100% offline</li>
+        <li><span class="check">✓</span> Free updates included</li>
+      </ul>
+      <a class="btn-buy" href="https://batsols.com/store/batpos">Buy Now — Rs. 9,999</a>
+      <a class="btn-trial" href="https://wa.me/923218459116?text=Salam%2C%20BATPOS%20ka%207-din%20free%20trial%20chahiye" target="_blank">
+        Start Free 7-Day Trial (WhatsApp)
+      </a>
+      <p class="guarantee">🔒 Safe payment &nbsp;·&nbsp; Trial ends automatically after 7 days &nbsp;·&nbsp; No card required for trial</p>
+    </div>
+  </div>
+</section>
+
+<!-- FAQ -->
+<section class="faq-section">
+  <div class="container">
+    <h2>Aam sawaal</h2>
+    <div class="faq-item">
+      <div class="faq-q" onclick="this.parentElement.classList.toggle('open')">
+        Kya internet zaruri hai BATPOS chalane ke liye? <span class="arrow">▼</span>
+      </div>
+      <div class="faq-a">Sirf Downloading & Licence Key Verification ke lie. Uske alava BATPOS offline kaam karta hai. Internet sirf initial download & Licence Verification ke liye chahiye — uske baad aapke computer pe locally chalta hai. Load shedding ho ya internet na ho — BATPOS kaam karta rahega.</div>
+    </div>
+    <div class="faq-item">
+      <div class="faq-q" onclick="this.parentElement.classList.toggle('open')">
+        Agar mujhe pasand nahi aaya toh? <span class="arrow">▼</span>
+      </div>
+      <div class="faq-a">Isliye hum ne 7-day free trial diya hai. Pehle try karo — bilkul free, koi credit card nahi chahiye. Agar kaam aaya toh kharido, agar nahi toh koi pressure nahi. Trial automatically end ho jata hai.</div>
+    </div>
+    <div class="faq-item">
+      <div class="faq-q" onclick="this.parentElement.classList.toggle('open')">
+        Setup kitna mushkil hai? Mujhe tech zyada nahi aata. <span class="arrow">▼</span>
+      </div>
+      <div class="faq-a">Setup wizard hai jo step-by-step guide karta hai. 15-20 minutes mein ready ho jata hai. Checkout screen itni simple hai ke ek naya cashier ek ghante mein seekh sakta hai. Aur agar koi problem aaye toh humara WhatsApp support available hai.</div>
+    </div>
+    <div class="faq-item">
+      <div class="faq-q" onclick="this.parentElement.classList.toggle('open')">
+        Kya ek se zyada computer pe install ho sakta hai? <span class="arrow">▼</span>
+      </div>
+      <div class="faq-a">Ek license ek computer ke liye hai. Agar aapki dukaan mein 2 computers hain toh 2 licenses chahiye honge. Bulk discount ke liye WhatsApp pe contact karein.</div>
+    </div>
+    <div class="faq-item">
+      <div class="faq-q" onclick="this.parentElement.classList.toggle('open')">
+        Bank transfer se payment ho sakti hai? <span class="arrow">▼</span>
+      </div>
+      <div class="faq-a">Haan. Bank transfer, Easypaisa, JazzCash — sab options available hain. Payment ke baad WhatsApp pe screenshot bhejo, aur hum 24 ghante ke andar license activate kar denge.</div>
+    </div>
+    <div class="faq-item">
+      <div class="faq-q" onclick="this.parentElement.classList.toggle('open')">
+        Monthly fee ya hidden charges hain? <span class="arrow">▼</span>
+      </div>
+      <div class="faq-a">Zero. Ek baar kharido, hamesha use karo. Koi monthly subscription nahi, koi per-user fee nahi, koi hidden charges nahi. Updates bhi free milti hain.</div>
+    </div>
+  </div>
+</section>
+
+<!-- Final CTA -->
+<div class="final-cta">
+  <div class="container">
+    <h2>Apni dukaan ko aaj digital karo</h2>
+    <p class="urdu">7 din bilkul free — koi risk nahi، کوئی credit card نہیں</p>
+    <p>Start with a free trial. Ask us anything on WhatsApp. We'll set you up in 15 minutes.</p>
+    <a class="btn-wa-big" href="https://wa.me/923218459116?text=Salam%2C%20BATPOS%20ke%20baare%20mein%20jaankari%20chahiye" target="_blank" rel="noopener">
+      <svg viewBox="0 0 24 24" fill="white"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z"/><path d="M12 0C5.373 0 0 5.373 0 12c0 2.123.556 4.115 1.526 5.845L0 24l6.315-1.505A11.945 11.945 0 0012 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 21.818a9.794 9.794 0 01-4.983-1.363l-.357-.213-3.748.894.942-3.637-.233-.375A9.818 9.818 0 012.182 12c0-5.42 4.398-9.818 9.818-9.818S21.818 6.58 21.818 12 17.42 21.818 12 21.818z" fill-rule="evenodd" clip-rule="evenodd"/></svg>
+      WhatsApp pe Message Karo
+    </a>
+    <p class="note">Ya visit: batsols.com/store/batpos</p>
+  </div>
+</div>
+
+<footer>
+  <p>© 2026 BATsols &nbsp;·&nbsp; <a href="https://batsols.org">batsols.com</a> &nbsp;·&nbsp; Digital products built for real problems</p>
+  <p style="margin-top:6px;">BATPOS &nbsp;·&nbsp; BATROS &nbsp;·&nbsp; BATSCOS &nbsp;·&nbsp; and more</p>
+</footer>
+
+<!-- WhatsApp Float Button -->
+<a class="wa-float" href="https://wa.me/923218459116?text=Salam%2C%20BATPOS%20ke%20baare%20mein%20baat%20karni%20hai" target="_blank" rel="noopener" title="WhatsApp pe contact karein">
+  <svg viewBox="0 0 24 24" fill="white"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z"/><path d="M12 0C5.373 0 0 5.373 0 12c0 2.123.556 4.115 1.526 5.845L0 24l6.315-1.505A11.945 11.945 0 0012 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 21.818a9.794 9.794 0 01-4.983-1.363l-.357-.213-3.748.894.942-3.637-.233-.375A9.818 9.818 0 012.182 12c0-5.42 4.398-9.818 9.818-9.818S21.818 6.58 21.818 12 17.42 21.818 12 21.818z" fill-rule="evenodd" clip-rule="evenodd"/></svg>
+</a>
+
+</body>
+</html>

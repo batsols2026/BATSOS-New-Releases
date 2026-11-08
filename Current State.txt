@@ -1,0 +1,27 @@
+Issues That need attention:
+
+1: Slow/No Marketing:
+trying 
+
+
+
+App:
+-Settings: 
+1: Missing Role & Access Management for Manager. 
+2: Product Catalogue & Updates Sections not Working 
+-In Reports:
+1:The default Data Time range in the Time Range selecters in All tabs(Analytics, Sales History, Top Products, Cashier Perfomance, Export Centers) must be shown for All time until the user changes it.
+-Ledger:
+1: Dashboard, Customers, Suppliers, Expenses, All the tabs must have the "All time" data shown as default until the user changes it.  
+2: In Bulk Buy, While buying on credit, It must not be stored as 30 days debt, It stays untill updated by the user. 
+3: Aging reports doesn't seem to be working
+
+-FBR integration
+-Cloud Backup:
+Optional Addition for $4.99/month.
+   
+-Legalities/Formalities & Documentations for monetization
+
+-Properly developed pricing plans 
+
+

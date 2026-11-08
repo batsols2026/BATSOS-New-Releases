@@ -1,0 +1,99 @@
+{
+  "name": "batpos-v2",
+  "version": "2.0.0",
+  "description": "BATPOS — Offline Clothing Retail System for Pakistan Market",
+  "main": "src/main/main.js",
+  "scripts": {
+    "dev:renderer": "vite --port 5173",
+    "dev:electron": "concurrently \"npm run dev:renderer\" \"wait-on http://localhost:5173 && cross-env VITE_PORT=5173 electron .\"",
+    "build:renderer": "vite build",
+    "build:electron": "npm run build:renderer && electron-builder",
+    "create-icon": "node scripts/create-icon.js",
+    "build:installer": "npm run create-icon && npm run build:renderer && electron-builder --win nsis",
+    "build:publish": "npm run create-icon && npm run build:renderer && electron-builder --win nsis --publish always",
+    "build:mac": "npm run build:renderer && electron-builder --mac",
+    "preview": "vite preview",
+    "clean": "npx rimraf dist dist-electron"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "better-sqlite3": "^12.10.0",
+    "chart.js": "^4.4.2",
+    "electron-updater": "^6.8.9",
+    "lucide-react": "^1.8.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^7.14.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.2.1",
+    "autoprefixer": "^10.4.19",
+    "concurrently": "^8.2.2",
+    "cross-env": "^10.1.0",
+    "electron": "^29.0.1",
+    "electron-builder": "^26.8.1",
+    "electron-rebuild": "^3.2.9",
+    "postcss": "^8.4.38",
+    "tailwindcss": "^3.4.3",
+    "vite": "^5.4.0",
+    "wait-on": "^7.2.0"
+  },
+  "author": "BATPOS",
+  "build": {
+    "appId": "com.batpos.pos",
+    "productName": "BATPOS",
+    "directories": {
+      "output": "dist-electron"
+    },
+    "files": [
+      "src/main/**/*",
+      "dist/**/*",
+      "index.html",
+      "!node_modules/**/*.md",
+      "!node_modules/**/*.map",
+      "!node_modules/**/test/**",
+      "!node_modules/**/tests/**",
+      "!node_modules/**/__tests__/**",
+      "!node_modules/**/docs/**",
+      "!node_modules/**/example/**",
+      "!node_modules/**/examples/**"
+    ],
+    "win": {
+      "target": "nsis",
+      "compression": "maximum",
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "BATPOS"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.business",
+      "identity": null
+    },
+    "dmg": {
+      "title": "BATPOS Installer"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "badar2005",
+      "repo": "BATPOS-REPO",
+      "private": true
+    }
+  }
+}
