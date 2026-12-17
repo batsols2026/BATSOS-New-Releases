@@ -1,6 +1,6 @@
 {
   "name": "batpos-v2",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "BATSOS - Shop Operating System: sales, inventory, customers, suppliers, staff and reports for any shop",
   "main": "src/main/main.js",
   "scripts": {
