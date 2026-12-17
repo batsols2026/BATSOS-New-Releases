@@ -1,7 +1,8 @@
+import { formatPKR } from './formatPKR';
 /**
  * Code128B Barcode Generator — Pure JavaScript
  * Generates SVG strings for Code128B barcodes from text input.
- * Used for product barcode labels in BATPOS.
+ * Used for product barcode labels in BATSOS.
  */
 
 // Code128B encoding patterns (each = 6 alternating bar/space widths)
@@ -133,7 +134,7 @@ export function generateBarcodeSVG(text, options = {}) {
  */
 export function generateBarcodeLabelHTML({ productName, variantDesc, barcode, price, sku }) {
   const svg = generateBarcodeSVG(barcode, { height: 40, moduleWidth: 1, fontSize: '10px' });
-  const priceFormatted = `Rs ${(price / 100).toLocaleString('en-PK')}`;
+  const priceFormatted = formatPKR(price);
   
   const showVariant = variantDesc && variantDesc !== productName;
 

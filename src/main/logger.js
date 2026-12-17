@@ -1,4 +1,4 @@
-// BATPOS Logger Module
+// BATSOS Logger Module
 // Controls console output based on NODE_ENV
 // In production (NODE_ENV=production), all logs are suppressed
 // In development, logs appear with tag prefix

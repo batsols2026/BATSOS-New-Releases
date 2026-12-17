@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { HashRouter as Router, Routes, Route, useNavigate } from 'react-router-dom';
+import { HashRouter as Router, Routes, Route, useNavigate, Navigate } from 'react-router-dom';
 import { createIpcBridge } from './ipcBridge';
 import AppShell from './components/AppShell';
 import Reports from './pages/Reports';
@@ -7,6 +7,8 @@ import Checkout from './pages/Checkout';
 import Inventory from './pages/Inventory';
 import Ledger from './pages/Ledger';
 import Settings from './pages/Settings';
+import Staff from './pages/Staff';
+import { setMoneyConfig } from './utils/formatPKR';
 import Login from './pages/Login';
 import SetupWizard from './pages/SetupWizard';
 import OnboardingTutorial from './pages/OnboardingTutorial';
@@ -21,13 +23,36 @@ if (!window.api) {
   window.api = createIpcBridge();
 }
 
+// Applies the store currency to every money display in the app
+function useStoreCurrency() {
+  const [, force] = useState(0);
+  useEffect(() => {
+    const load = () => window.api?.getStoreSettings?.().then(s => {
+      if (s?.currency_code) {
+        setMoneyConfig({ currency: s.currency_code });
+        force(n => n + 1);
+      }
+    }).catch(() => {});
+    load();
+    window.addEventListener('store-settings-changed', load);
+    return () => window.removeEventListener('store-settings-changed', load);
+  }, []);
+}
+
+function RequireAccess({ perm, children }) {
+  const { can } = useAuth();
+  return can(perm) ? children : <Navigate to="/" replace />;
+}
+
 function AppContent() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  useStoreCurrency();
   const [setupDone, setSetupDone] = useState(null); // null = loading
   const [subscriptionStatus, setSubscriptionStatus] = useState('loading'); // loading | active | suspended | no-license
   const [licenseReason, setLicenseReason] = useState(''); // suspended | revoked | no-license | verify
   const [gracePeriodInfo, setGracePeriodInfo] = useState(null);
+  const [billingNotice, setBillingNotice] = useState(null);
   const [showTutorial, setShowTutorial] = useState(false);
   const [onboardingCompleted, setOnboardingCompleted] = useState(false);
   const [error, setError] = useState(null);
@@ -76,34 +101,7 @@ function AppContent() {
       window.api.cloudGetGracePeriod?.()
     ])
       .then(([status, grace]) => {
-        // License state detection:
-        // active=true → 'active' (show POS)
-        // revoked=true → 'suspended' (ask for license)
-        // suspended=true → 'suspended' (ask for license)
-        // no license → 'active' (will be caught by setup wizard)
-
-        // Determine license state from admin panel response
-        if (status?.active === true) {
-          setSubscriptionStatus('active');
-        } else if (status?.isRevoked === true) {
-          setSubscriptionStatus('suspended');
-          setLicenseReason('revoked');
-        } else if (status?.isSuspended === true) {
-          setSubscriptionStatus('suspended');
-          setLicenseReason('suspended');
-        } else if (status?.needsVerification === true) {
-          // Network hiccup at startup - cached license is still valid, let them in
-          // but surface a soft "verify when online" notice via the reason flag
-          setSubscriptionStatus('active');
-          setLicenseReason('verify');
-        } else if (status?.hasLicense === false || !status?.key) {
-          setSubscriptionStatus('suspended');
-          setLicenseReason('no-license');
-        } else {
-          setSubscriptionStatus('suspended');
-          setLicenseReason('verify');
-        }
-
+        applyLicenseStatus(status);
         if (grace?.inGracePeriod) {
           setGracePeriodInfo(grace);
         }
@@ -113,16 +111,41 @@ function AppContent() {
       });
   }, [user]);
 
+  // Maps the licence server's answer to what the app shows
+  const applyLicenseStatus = (status) => {
+    setBillingNotice(status?.active === true && status?.inGrace ? { graceDaysLeft: status.graceDaysLeft || 0 } : null);
+    if (status?.active === true) {
+      setSubscriptionStatus('active');
+      setLicenseReason(status?.needsVerification === true ? 'verify' : '');
+    } else if (status?.isDeviceMismatch === true) {
+      setSubscriptionStatus('suspended');
+      setLicenseReason('device_mismatch');
+    } else if (status?.isRevoked === true) {
+      setSubscriptionStatus('suspended');
+      setLicenseReason('revoked');
+    } else if (status?.isSuspended === true) {
+      setSubscriptionStatus('suspended');
+      setLicenseReason('suspended');
+    } else if (status?.isExpired === true) {
+      setSubscriptionStatus('suspended');
+      setLicenseReason('expired');
+    } else if (status?.needsVerification === true) {
+      // Network hiccup at startup - cached license is still valid, let them in
+      setSubscriptionStatus('active');
+      setLicenseReason('verify');
+    } else if (status?.hasLicense === false || !status?.key) {
+      setSubscriptionStatus('suspended');
+      setLicenseReason('no-license');
+    } else {
+      setSubscriptionStatus('suspended');
+      setLicenseReason('verify');
+    }
+  };
+
   const handleLicenseActivated = () => {
     setSubscriptionStatus('loading');
     window.api.cloudGetStatus()
-      .then(res => {
-        if (res.active) {
-          setSubscriptionStatus('active');
-        } else {
-          setSubscriptionStatus('suspended');
-        }
-      })
+      .then(applyLicenseStatus)
       .catch(() => setSubscriptionStatus('active'));
   };
 
@@ -178,12 +201,14 @@ function AppContent() {
   return (
     <ErrorBoundary>
       <Routes>
-        <Route path="/" element={<AppShell subscriptionStatus={subscriptionStatus} onLicenseActivated={handleLicenseActivated} />}>
+        <Route path="/" element={<AppShell billingNotice={billingNotice} />}>
           <Route index element={<Checkout />} />
-          <Route path="reports" element={<Reports />} />
-          <Route path="inventory" element={<Inventory />} />
-          <Route path="ledger" element={<Ledger />} />
-          <Route path="settings" element={<Settings subscriptionStatus={subscriptionStatus} onLicenseActivated={handleLicenseActivated} />} />
+          <Route path="reports" element={<RequireAccess perm="reports"><Reports /></RequireAccess>} />
+          <Route path="inventory" element={<RequireAccess perm="inventory"><Inventory /></RequireAccess>} />
+          <Route path="ledger" element={<RequireAccess perm="ledger"><Ledger /></RequireAccess>} />
+          <Route path="staff" element={<RequireAccess perm="staff"><Staff /></RequireAccess>} />
+          <Route path="settings" element={<RequireAccess perm="settings"><Settings subscriptionStatus={subscriptionStatus} onLicenseActivated={handleLicenseActivated} /></RequireAccess>} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
     </ErrorBoundary>

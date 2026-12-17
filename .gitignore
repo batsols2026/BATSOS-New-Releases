@@ -14,3 +14,6 @@ dist-electron-Downloader/
 .claude/
 .agents/
 MACOS Setup/*.dmg
+
+# Admin panel has its own repo (batsols2026/BatSos-Admin-Pannel)
+BATPOS Admin Panel/

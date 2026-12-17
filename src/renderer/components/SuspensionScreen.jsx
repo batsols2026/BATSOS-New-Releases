@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Lock, AlertTriangle, RefreshCw, Clock, AlertCircle, KeyRound, WifiOff } from 'lucide-react';
+import { Lock, AlertTriangle, RefreshCw, Clock, AlertCircle, KeyRound, WifiOff, CreditCard } from 'lucide-react';
+import PlanBilling from './billing/PlanBilling';
 
 export default function SuspensionScreen({ onLicenseActivated, gracePeriodInfo, reason }) {
   const [licenseKey, setLicenseKey] = useState('');
@@ -27,6 +28,7 @@ export default function SuspensionScreen({ onLicenseActivated, gracePeriodInfo, 
         if (result?.message === 'License has been revoked') errorMsg = 'This license has been revoked by the administrator';
         else if (result?.message === 'License is currently suspended') errorMsg = 'This license is currently suspended';
         else if (result?.message === 'License expired') errorMsg = 'License has expired';
+        else if (result?.isDeviceMismatch) errorMsg = 'This license key is already activated on another computer. Contact support to transfer it.';
         else if (result?.message) errorMsg = result.message;
         setError(errorMsg);
         setLoading(false);
@@ -40,7 +42,8 @@ export default function SuspensionScreen({ onLicenseActivated, gracePeriodInfo, 
     }
   };
 
-  const isHardBlock = reason === 'suspended' || reason === 'revoked';
+  const isHardBlock = reason === 'suspended' || reason === 'revoked' || reason === 'device_mismatch';
+  const isExpired = reason === 'expired';
   const isVerifyMode = reason === 'verify';
 
   // Header gradient + border color
@@ -70,6 +73,8 @@ export default function SuspensionScreen({ onLicenseActivated, gracePeriodInfo, 
   const title = isGracePeriod ? 'Grace Period Active'
     : reason === 'revoked' ? 'License Revoked'
     : reason === 'suspended' ? 'Service Suspended'
+    : isExpired ? 'Subscription Expired'
+    : reason === 'device_mismatch' ? 'License In Use On Another Device'
     : isVerifyMode ? 'License Verification Needed'
     : 'Activate Your License';
 
@@ -77,8 +82,10 @@ export default function SuspensionScreen({ onLicenseActivated, gracePeriodInfo, 
     ? `Your license expired. ${daysRemaining} day${daysRemaining !== 1 ? 's' : ''} remaining to renew.`
     : reason === 'revoked' ? 'This license has been permanently revoked. Please contact support.'
     : reason === 'suspended' ? 'Access has been suspended by the administrator.'
+    : isExpired ? 'Pay your invoice below - BATSOS unlocks as soon as the payment is approved.'
+    : reason === 'device_mismatch' ? 'Each license key can only be used on one computer.'
     : isVerifyMode ? 'Could not reach the license server. Re-enter your key to verify.'
-    : 'Enter the license key provided to you to unlock BATPOS.';
+    : 'Enter the license key provided to you to unlock BATSOS.';
 
   const alertCls = isHardBlock
     ? 'bg-red-500/10 border-red-500/30 text-red-300 text-red-200'
@@ -89,14 +96,18 @@ export default function SuspensionScreen({ onLicenseActivated, gracePeriodInfo, 
   const [alertTitle_text, alertBody_text] = isHardBlock
     ? reason === 'revoked'
       ? ['License Revoked', 'This key has been permanently disabled. You need a new license key.']
+      : reason === 'device_mismatch'
+      ? ['Already Activated Elsewhere', 'This key is bound to a different computer. To move it to this computer, contact support so they can release the old device - then activate again here.']
       : ['Access Locked', 'POS functionality is locked. Contact your administrator to restore access.']
+    : isExpired
+    ? ['Payment Needed', 'Your subscription has ended. Pay the invoice below and upload the payment screenshot - or enter a new key underneath.']
     : isVerifyMode
     ? ['Verification Required', 'Re-enter your license key below to re-verify with the server.']
     : ['License Required', 'Enter the license key that was assigned to your store to get started.'];
 
   return (
     <div className="fixed inset-0 bg-slate-950 flex items-center justify-center z-[999] p-4">
-      <div className="w-full max-w-md">
+      <div className={`w-full ${isExpired ? 'max-w-3xl max-h-[96vh] overflow-y-auto' : 'max-w-md'}`}>
         <div className={`bg-slate-800 border rounded-2xl overflow-hidden shadow-2xl ${borderCls}`}>
           <div className={`bg-gradient-to-r ${gradientCls} px-6 py-8 text-center`}>
             <div className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4 border-2 ${iconRingCls}`}>
@@ -147,6 +158,18 @@ export default function SuspensionScreen({ onLicenseActivated, gracePeriodInfo, 
               </div>
             )}
 
+            {isExpired && (
+              <div className="space-y-3">
+                <p className="text-sm font-bold text-white flex items-center gap-2"><CreditCard className="w-4 h-4 text-indigo-400" /> Plan & Billing</p>
+                <PlanBilling compact onLicenseChanged={onLicenseActivated} />
+                <button type="button" onClick={onLicenseActivated}
+                  className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg text-sm flex items-center justify-center gap-2">
+                  <RefreshCw className="w-4 h-4" /> Payment approved? Check again
+                </button>
+                <p className="text-[11px] text-slate-500 text-center pt-2">Or enter a different licence key:</p>
+              </div>
+            )}
+
             <form onSubmit={handleActivate} className="space-y-4">
               {error && (
                 <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg">
@@ -184,7 +207,7 @@ export default function SuspensionScreen({ onLicenseActivated, gracePeriodInfo, 
             </div>
           </div>
         </div>
-        <p className="text-center text-slate-600 text-xs mt-6">BATPOS v2.0 &copy; 2026</p>
+        <p className="text-center text-slate-600 text-xs mt-6">BATSOS &copy; 2026</p>
       </div>
     </div>
   );

@@ -1,7 +1,7 @@
 {
   "app": {
-    "name": "BATPOS",
-    "version": "2.0.0"
+    "name": "BATSOS",
+    "version": "3.0.0"
   },
   "ports": {
     "httpBridge": 9173,
@@ -37,7 +37,7 @@
     "maxPageSize": 200
   },
   "licensing": {
-    "adminPanelUrl": "https://batpos-admin-pannel-main.vercel.app",
+    "adminPanelUrl": "https://batsos-admin-pannel.netlify.app",
     "gracePeriodDays": 7,
     "fullLockoutDays": 30,
     "heartbeatIntervalHours": 24,

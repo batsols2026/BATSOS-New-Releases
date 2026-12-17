@@ -52,13 +52,20 @@ export function getCurrentYearMonth() {
 export function formatDisplayDate(isoStr) {
   if (!isoStr) return '';
   const d = new Date(isoStr + 'T00:00:00');
-  return d.toLocaleDateString('en-PK', { day: 'numeric', month: 'short', year: 'numeric' });
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+// SQLite datetime('now') is UTC but has no zone marker ("YYYY-MM-DD HH:MM:SS").
+export function parseDbDate(value) {
+  if (!value) return null;
+  const s = String(value);
+  return new Date(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(s) ? s.replace(' ', 'T') + 'Z' : s);
 }
 
 export function formatDateTime(isoStr) {
   if (!isoStr) return '';
-  const d = new Date(isoStr);
-  return d.toLocaleString('en-PK', {
+  const d = parseDbDate(isoStr);
+  return d.toLocaleString(undefined, {
     day: 'numeric',
     month: 'short',
     year: 'numeric',

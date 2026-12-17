@@ -1,6 +1,101 @@
 const { ipcMain } = require('electron');
 const { getDb } = require('../database');
 const bcrypt = require('bcryptjs');
+const { roleHas, sanitizePermissions } = require('../permissions');
+const { applyStockChange } = require('../stock');
+const { pinLockMessage, recordPinResult, clearSession } = require('../session');
+const { createBackup } = require('../backup');
+
+// Finds the active admin/manager whose PIN matches and who holds the given permission.
+// Wrong PINs count towards the shared lockout (session.js).
+function findAuthorizer(db, pin, permission) {
+  const candidates = db.prepare("SELECT * FROM users WHERE active = 1 AND role IN ('admin','manager') ORDER BY role = 'admin' DESC, id").all();
+  for (const u of candidates) {
+    if (bcrypt.compareSync(String(pin || ''), u.pin_hash) && roleHas(db, u.role, permission)) {
+      recordPinResult(true);
+      return u;
+    }
+  }
+  recordPinResult(false);
+  return null;
+}
+
+// True when the PIN belongs to an active admin. Wrong PINs count towards the lockout.
+function isAdminPin(db, pin) {
+  const admins = db.prepare("SELECT pin_hash FROM users WHERE role = 'admin' AND active = 1").all();
+  const ok = admins.some(a => bcrypt.compareSync(String(pin ?? ''), a.pin_hash));
+  recordPinResult(ok);
+  return ok;
+}
+
+// Store settings that settings:save-store may change, with how each value is cleaned.
+// Only keys present in the payload are written, so a partial save never blanks the rest.
+const text = (v) => (v == null ? '' : String(v));
+const flag = (v) => (v ? 1 : 0);
+const rate = (v) => {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0 || n > 100) throw new Error('Tax rate must be between 0 and 100.');
+  return Math.round(n * 100) / 100;
+};
+const STORE_FIELDS = {
+  name: (v) => String(v ?? '').trim() || 'My Store',
+  name_urdu: text,
+  address: text,
+  phone: text,
+  ntn: text,
+  strn: text,
+  receipt_footer: text,
+  receipt_printer: text,
+  logo_base64: (v) => {
+    if (v == null || v === '') return null;
+    if (typeof v !== 'string' || !/^data:image\/[a-z0-9.+-]+;base64,/i.test(v)) throw new Error('Logo must be an image.');
+    if (v.length > 7 * 1024 * 1024) throw new Error('Logo must be under 5 MB.');
+    return v;
+  },
+  cash_tax_rate: rate,
+  card_tax_rate: rate,
+  allow_credit: flag,
+  allow_partial_payments: flag,
+  require_shift: flag,
+  onboarding_completed: flag,
+  cashier_access: text,
+  currency_code: (v) => {
+    const code = String(v ?? '').trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(code)) throw new Error('Currency must be a 3-letter code.');
+    return code;
+  },
+  tax_label: (v) => String(v ?? '').trim() || 'Tax',
+  tax_id_label: (v) => String(v ?? '').trim(),
+  tax_id2_label: (v) => String(v ?? '').trim(),
+  country: (v) => String(v ?? '').trim(),
+  region: (v) => String(v ?? '').trim(),
+  invoice_prefix: (v) => String(v ?? '').trim().slice(0, 12),
+};
+
+function saveStoreSettings(db, settings) {
+  const input = { ...(settings || {}) };
+  // 'province' is the legacy name of 'region'; both columns are kept in step.
+  if (input.region === undefined && input.province !== undefined) input.region = input.province;
+  const cols = [];
+  const vals = [];
+  for (const [key, clean] of Object.entries(STORE_FIELDS)) {
+    if (input[key] === undefined) continue;
+    cols.push(`${key} = ?`);
+    vals.push(clean(input[key]));
+  }
+  if (input.region !== undefined) {
+    cols.push('province = ?');
+    vals.push(String(input.region ?? '').trim());
+  }
+  if (!cols.length) return;
+  db.prepare(`UPDATE store_settings SET ${cols.join(', ')} WHERE id = 1`).run(...vals);
+}
+
+// Takes a backup before a destructive reset. Returns the file name, or throws.
+async function backupBeforeReset(db, label) {
+  const backup = await createBackup(db, `batsos-before-${label}`);
+  return backup.fileName;
+}
 
 function registerReportHandlers() {
 
@@ -20,7 +115,7 @@ function registerReportHandlers() {
           COALESCE(SUM(total),      0)   AS total_revenue,
           COALESCE(ROUND(AVG(total)), 0) AS avg_transaction
         FROM sales
-        WHERE DATE(created_at) BETWEEN DATE(?) AND DATE(?)
+        WHERE DATE(created_at, 'localtime') BETWEEN DATE(?) AND DATE(?)
           AND status = 'completed'
       `).get(start, end);
 
@@ -29,7 +124,7 @@ function registerReportHandlers() {
           COUNT(*) AS void_count,
           COALESCE(SUM(total), 0) AS void_total
         FROM sales
-        WHERE DATE(created_at) BETWEEN DATE(?) AND DATE(?)
+        WHERE DATE(created_at, 'localtime') BETWEEN DATE(?) AND DATE(?)
           AND status = 'voided'
       `).get(start, end);
 
@@ -39,17 +134,17 @@ function registerReportHandlers() {
           COALESCE(SUM(si.quantity * si.cost_price), 0)   AS total_cost
         FROM sale_items si
         JOIN sales s ON si.sale_id = s.id
-        WHERE DATE(s.created_at) BETWEEN DATE(?) AND DATE(?)
+        WHERE DATE(s.created_at, 'localtime') BETWEEN DATE(?) AND DATE(?)
           AND s.status = 'completed'
       `).get(start, end);
 
       const hourly = db.prepare(`
         SELECT
-          CAST(strftime('%H', created_at) AS INTEGER) AS hour,
+          CAST(strftime('%H', created_at, 'localtime') AS INTEGER) AS hour,
           COALESCE(SUM(total), 0) AS revenue,
           COUNT(*) AS txns
         FROM sales
-        WHERE DATE(created_at) BETWEEN DATE(?) AND DATE(?)
+        WHERE DATE(created_at, 'localtime') BETWEEN DATE(?) AND DATE(?)
           AND status = 'completed'
         GROUP BY hour
         ORDER BY hour
@@ -58,18 +153,38 @@ function registerReportHandlers() {
       // ── Low stock: correct table is 'variants' (not 'product_variants')
       //    and there is no 'active' column on variants
       const lowStock = db.prepare(`
-        SELECT p.name, v.size, v.color, v.stock_qty AS stock
+        SELECT p.name, v.size, v.color, v.stock_qty AS stock, p.unit, COALESCE(p.reorder_level, 5) AS reorder_level
         FROM variants v
         JOIN products p ON v.product_id = p.id
-        WHERE v.stock_qty <= 5
+        WHERE v.stock_qty <= COALESCE(p.reorder_level, 5)
           AND p.active = 1
         ORDER BY v.stock_qty ASC
         LIMIT 20
       `).all();
 
-      const grossProfit = (summary.total_subtotal || 0)
+      // Returns processed in this period (refund incl. tax, plus their effect on profit)
+      const returns = db.prepare(`
+        SELECT COUNT(*) AS return_count, COALESCE(SUM(total), 0) AS returns_total
+        FROM sale_returns
+        WHERE DATE(created_at, 'localtime') BETWEEN DATE(?) AND DATE(?)
+      `).get(start, end);
+      const returnedLines = db.prepare(`
+        SELECT
+          COALESCE(SUM(ri.quantity), 0) AS returned_qty,
+          COALESCE(SUM(ri.quantity * si.cost_price), 0) AS returned_cost,
+          COALESCE(SUM(ri.amount * (s.total - s.tax_amount) * 1.0 / NULLIF(s.total, 0)), 0) AS returned_net
+        FROM sale_return_items ri
+        JOIN sale_returns r ON r.id = ri.return_id
+        JOIN sale_items si ON si.id = ri.sale_item_id
+        JOIN sales s ON s.id = r.sale_id
+        WHERE DATE(r.created_at, 'localtime') BETWEEN DATE(?) AND DATE(?)
+      `).get(start, end);
+
+      const grossProfit = Math.round((summary.total_subtotal || 0)
                         - (itemsSold.total_cost   || 0)
-                        - (summary.total_discount  || 0);
+                        - (summary.total_discount  || 0)
+                        - (returnedLines.returned_net || 0)
+                        + (returnedLines.returned_cost || 0));
 
       return {
         transaction_count: summary.transaction_count,
@@ -80,8 +195,11 @@ function registerReportHandlers() {
         total_discount:    summary.total_discount,
         void_count:        voids.void_count,
         void_total:        voids.void_total,
-        items_sold:        itemsSold.items_sold,
-        total_cost:        itemsSold.total_cost,
+        return_count:      returns.return_count,
+        returns_total:     returns.returns_total,
+        net_revenue:       (summary.total_revenue || 0) - (returns.returns_total || 0),
+        items_sold:        Math.round(((itemsSold.items_sold || 0) - (returnedLines.returned_qty || 0)) * 1000) / 1000,
+        total_cost:        Math.round((itemsSold.total_cost || 0) - (returnedLines.returned_cost || 0)),
         gross_profit:      grossProfit,
         hourly_breakdown:  hourly,
         low_stock:         lowStock,
@@ -99,7 +217,7 @@ function registerReportHandlers() {
     const db = getDb();
     const offset = (page - 1) * limit;
 
-    let whereClauses = [`DATE(s.created_at) BETWEEN DATE(?) AND DATE(?)`];
+    let whereClauses = [`DATE(s.created_at, 'localtime') BETWEEN DATE(?) AND DATE(?)`];
     let params = [start, end];
 
     if (cashier_id)      { whereClauses.push(`s.cashier_id = ?`);      params.push(cashier_id); }
@@ -118,7 +236,9 @@ function registerReportHandlers() {
         s.tax_amount,
         s.total,
         s.payment_method,
-        s.status
+        s.status,
+        s.customer_id,
+        (SELECT COALESCE(SUM(r.total), 0) FROM sale_returns r WHERE r.sale_id = s.id) AS returned_total
       FROM sales s
       JOIN users u ON s.cashier_id = u.id
       LEFT JOIN sale_items si ON si.sale_id = s.id
@@ -148,14 +268,14 @@ function registerReportHandlers() {
       SELECT
         p.name,
         p.sku,
-        SUM(si.quantity) AS units_sold,
-        SUM(si.line_total) AS revenue,
+        SUM(si.quantity - COALESCE((SELECT SUM(ri.quantity) FROM sale_return_items ri WHERE ri.sale_item_id = si.id), 0)) AS units_sold,
+        SUM(si.line_total - COALESCE((SELECT SUM(ri.quantity) FROM sale_return_items ri WHERE ri.sale_item_id = si.id), 0) * si.unit_price) AS revenue,
         ROUND(CAST(SUM(si.line_total) AS REAL) / NULLIF(SUM(si.quantity), 0)) AS avg_price,
         GROUP_CONCAT(DISTINCT si.variant_desc) AS variants_sold
       FROM sale_items si
       JOIN products p ON si.product_id = p.id
       JOIN sales s    ON si.sale_id = s.id
-      WHERE DATE(s.created_at) BETWEEN DATE(?) AND DATE(?)
+      WHERE DATE(s.created_at, 'localtime') BETWEEN DATE(?) AND DATE(?)
         AND s.status = 'completed'
       GROUP BY p.id
       ORDER BY ${orderCol} DESC
@@ -178,7 +298,7 @@ function registerReportHandlers() {
         COUNT(CASE WHEN s.status = 'voided' THEN 1 END) AS void_count
       FROM sales s
       JOIN users u ON s.cashier_id = u.id
-      WHERE DATE(s.created_at) BETWEEN DATE(?) AND DATE(?)
+      WHERE DATE(s.created_at, 'localtime') BETWEEN DATE(?) AND DATE(?)
       GROUP BY u.id
       ORDER BY total_revenue DESC
     `).all(start, end);
@@ -199,46 +319,62 @@ function registerReportHandlers() {
         COALESCE(SUM(CASE WHEN tax_rate = 8  THEN tax_amount ELSE 0 END), 0) AS gst_8,
         COALESCE(SUM(tax_amount), 0) AS total_gst
       FROM sales
-      WHERE DATE(created_at) BETWEEN DATE(?) AND DATE(?)
+      WHERE DATE(created_at, 'localtime') BETWEEN DATE(?) AND DATE(?)
         AND status = 'completed'
     `).get(start, end);
 
     const daily_rows = db.prepare(`
       SELECT
-        DATE(created_at) AS sale_date,
+        DATE(created_at, 'localtime') AS sale_date,
         COALESCE(SUM(subtotal), 0)   AS gross_sales,
         COALESCE(SUM(CASE WHEN tax_rate = 17 THEN tax_amount ELSE 0 END), 0) AS gst_17,
         COALESCE(SUM(CASE WHEN tax_rate = 8  THEN tax_amount ELSE 0 END), 0) AS gst_8,
         COALESCE(SUM(tax_amount), 0) AS total_gst
       FROM sales
-      WHERE DATE(created_at) BETWEEN DATE(?) AND DATE(?)
+      WHERE DATE(created_at, 'localtime') BETWEEN DATE(?) AND DATE(?)
         AND status = 'completed'
       GROUP BY sale_date
       ORDER BY sale_date
     `).all(start, end);
 
+    const by_rate = db.prepare(`
+      SELECT tax_rate, COUNT(*) AS sale_count, COALESCE(SUM(subtotal - discount), 0) AS taxable, COALESCE(SUM(tax_amount), 0) AS tax
+      FROM sales
+      WHERE DATE(created_at, 'localtime') BETWEEN DATE(?) AND DATE(?)
+        AND status = 'completed'
+      GROUP BY tax_rate
+      ORDER BY tax_rate DESC
+    `).all(start, end);
+
     return {
-      store:      { name: store?.name, ntn: store?.ntn, strn: store?.strn, address: store?.address },
+      store: {
+        name: store?.name, ntn: store?.ntn, strn: store?.strn, address: store?.address,
+        tax_label: store?.tax_label || 'Tax', tax_id_label: store?.tax_id_label || 'Tax ID', tax_id2_label: store?.tax_id2_label || 'Reg. No.',
+      },
       summary,
       daily_rows,
+      by_rate,
     };
   });
 
   // ─────────────────────────────────────────────
   // Void a sale
   // ─────────────────────────────────────────────
-  ipcMain.handle('sales:void', (_, { sale_id, reason, admin_pin }) => {
+  ipcMain.handle('sales:void', (_, { sale_id, reason, admin_pin } = {}) => {
     const db = getDb();
 
-    const admin = db.prepare(`SELECT * FROM users WHERE role = 'admin' LIMIT 1`).get();
-    if (!admin) return { success: false, error: 'No admin account found.' };
+    const locked = pinLockMessage();
+    if (locked) return { success: false, error: locked };
+    if (!reason || !String(reason).trim()) return { success: false, error: 'Choose a reason for the void.' };
 
-    const pinOk = bcrypt.compareSync(String(admin_pin), admin.pin_hash);
-    if (!pinOk)  return { success: false, error: 'Incorrect admin PIN.' };
+    const admin = findAuthorizer(db, admin_pin, 'void_sale');
+    if (!admin) return { success: false, error: 'Incorrect PIN, or this user is not allowed to void sales.' };
 
     const sale = db.prepare('SELECT * FROM sales WHERE id = ?').get(sale_id);
     if (!sale) return { success: false, error: 'Sale not found.' };
     if (sale.status === 'voided') return { success: false, error: 'Sale is already voided.' };
+    const returned = db.prepare('SELECT COUNT(*) AS c FROM sale_returns WHERE sale_id = ?').get(sale_id).c;
+    if (returned > 0) return { success: false, error: 'This sale has returns recorded against it and cannot be voided. Use Return for the remaining items.' };
 
     const doVoid = db.transaction(() => {
       db.prepare(`UPDATE sales SET status = 'voided' WHERE id = ?`).run(sale_id);
@@ -265,13 +401,17 @@ function registerReportHandlers() {
       const items = db.prepare('SELECT variant_id, quantity FROM sale_items WHERE sale_id = ?').all(sale_id);
       items.forEach(item => {
         if (item.variant_id) {
-          db.prepare('UPDATE variants SET stock_qty = stock_qty + ? WHERE id = ?').run(item.quantity, item.variant_id);
+          applyStockChange(db, { variantId: item.variant_id, delta: item.quantity, reason: 'void', reference: sale.invoice_number, userId: admin.id });
         }
       });
     });
 
-    doVoid();
-    return { success: true };
+    try {
+      doVoid();
+      return { success: true, voidedBy: admin.name };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
   });
 
   // ─────────────────────────────────────────────
@@ -293,8 +433,9 @@ function registerReportHandlers() {
     `).all(sale_id);
 
     const store = db.prepare('SELECT * FROM store_settings WHERE id = 1').get();
+    const returned_total = db.prepare('SELECT COALESCE(SUM(total), 0) AS t FROM sale_returns WHERE sale_id = ?').get(sale_id).t;
 
-    return { sale, items, store };
+    return { sale, items, store, returned_total };
   });
 
   // ─────────────────────────────────────────────
@@ -311,180 +452,105 @@ function registerReportHandlers() {
     return getDb().prepare('SELECT * FROM store_settings WHERE id = 1').get();
   });
 
+
   // ─────────────────────────────────────────────
-  // Save store settings
+  // Save store settings (partial: only the keys sent are changed)
   // ─────────────────────────────────────────────
   ipcMain.handle('settings:save-store', (_, settings) => {
     try {
-      const db = getDb();
-      // Use UPDATE so we never clobber setup_complete, cash_tax_rate, card_tax_rate, logo_base64
-      db.prepare(`
-        UPDATE store_settings SET
-          name            = ?,
-          name_urdu       = ?,
-          address         = ?,
-          phone           = ?,
-          ntn             = ?,
-          strn            = ?,
-          province        = ?,
-          receipt_footer  = ?,
-          receipt_printer = ?,
-          logo_base64     = COALESCE(?, logo_base64),
-          cash_tax_rate   = COALESCE(?, cash_tax_rate),
-          card_tax_rate   = COALESCE(?, card_tax_rate),
-          allow_credit    = COALESCE(?, allow_credit),
-          allow_partial_payments = COALESCE(?, allow_partial_payments),
-          cashier_access  = COALESCE(?, cashier_access)
-        WHERE id = 1
-      `).run(
-        settings.name          || 'My Store',
-        settings.name_urdu     || '',
-        settings.address       || '',
-        settings.phone         || '',
-        settings.ntn           || '',
-        settings.strn          || '',
-        settings.province      || 'Punjab',
-        settings.receipt_footer  || '',
-        settings.receipt_printer || '',
-        settings.logo_base64   || null,
-        settings.cash_tax_rate != null ? settings.cash_tax_rate : null,
-        settings.card_tax_rate != null ? settings.card_tax_rate : null,
-        settings.allow_credit  != null ? (settings.allow_credit ? 1 : 0) : null,
-        settings.allow_partial_payments != null ? (settings.allow_partial_payments ? 1 : 0) : null,
-        settings.cashier_access != null ? settings.cashier_access : null
-      );
+      saveStoreSettings(getDb(), settings);
       return { success: true };
     } catch (e) {
-      console.error('[IPC settings:save-store] Error:', e);
       return { success: false, error: e.message };
     }
   });
 
+  // Role permissions (admin only - the guard also enforces this)
+  ipcMain.handle('settings:save-permissions', (_, { userId, permissions } = {}) => {
+    try {
+      const db = getDb();
+      const user = db.prepare('SELECT role FROM users WHERE id = ? AND active = 1').get(userId);
+      if (user?.role !== 'admin') return { success: false, error: 'Only admins can change roles & access.' };
+      const clean = sanitizePermissions(permissions);
+      db.prepare('UPDATE store_settings SET role_permissions = ?, cashier_access = ? WHERE id = 1')
+        .run(JSON.stringify(clean), JSON.stringify(clean.cashier.filter(k => ['ledger', 'inventory', 'reports'].includes(k))));
+      return { success: true, permissions: clean };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
+
+  // Shared steps for both resets: PIN lockout, admin PIN, safety backup, then one
+  // transaction for the wipe so a failure part-way leaves the data untouched.
+  async function runReset(payload, label, wipe) {
+    const locked = pinLockMessage();
+    if (locked) return { success: false, error: locked };
+    const db = getDb();
+    if (!isAdminPin(db, (payload || {}).adminPin)) return { success: false, error: 'Unauthorized: Invalid Admin PIN.' };
+
+    let backupFile;
+    try {
+      backupFile = await backupBeforeReset(db, label);
+    } catch (e) {
+      return { success: false, error: 'Could not make a safety backup, so nothing was deleted: ' + e.message };
+    }
+
+    // foreign_keys cannot change inside a transaction, so it is switched off around it.
+    db.pragma('foreign_keys = OFF');
+    try {
+      db.transaction(() => wipe(db))();
+      return { success: true, backupFile };
+    } catch (e) {
+      console.error(`[Reset ${label}] Failed, nothing was deleted:`, e);
+      return { success: false, error: 'Reset failed, nothing was deleted: ' + e.message };
+    } finally {
+      db.pragma('foreign_keys = ON');
+    }
+  }
+
   // ─────────────────────────────────────────────
   // Reset Database (Clear Sales & Transactions)
   // ─────────────────────────────────────────────
-  ipcMain.handle('settings:reset-database', async (_, payload) => {
-    const { adminPin } = payload || {};
-    console.log('[Reset DB] Handler invoked.');
-    
-    try {
-      const db = getDb();
-
-      // 1. Get all active admins
-      const admins = db.prepare("SELECT pin_hash, name FROM users WHERE role = 'admin' AND active = 1").all();
-      
-      let authorized = false;
-      for (const admin of admins) {
-        const match = await bcrypt.compare(String(adminPin), admin.pin_hash);
-        if (match) {
-          authorized = true;
-          console.log(`[Reset DB] Authorized by admin: ${admin.name}`);
-          break;
-        }
-      }
-
-      if (!authorized) {
-        console.warn('[Reset DB] Unauthorized reset attempt. PIN incorrect.');
-        return { success: false, error: 'Unauthorized: Invalid Admin PIN.' };
-      }
-
-      // 2. Perform the reset
-      console.log('[Reset DB] Starting database wipe...');
-      
-      // Disable foreign keys outside the transaction for reliability
-      db.pragma('foreign_keys = OFF');
-
-      try {
-        // Delete children first (safe order)
-        db.prepare('DELETE FROM sale_items').run();
-        db.prepare('DELETE FROM void_log').run();
-        db.prepare('DELETE FROM khata_transactions').run();
-        db.prepare('DELETE FROM sales').run();
-        db.prepare('DELETE FROM cash_flow_entries').run();
-        db.prepare('DELETE FROM supplier_transactions').run();
-        db.prepare('DELETE FROM purchases').run();
-
-        db.prepare('UPDATE fbr_sequence SET last_number = 0 WHERE id = 1').run();
-        db.prepare('UPDATE customers SET balance = 0').run();
-        db.prepare('UPDATE suppliers SET balance = 0').run();
-
-        console.log('[Reset DB] Transaction completed successfully.');
-        return { success: true };
-      } finally {
-        db.pragma('foreign_keys = ON');
-      }
-    } catch (e) {
-      console.error('[Reset DB] CRITICAL ERROR:', e);
-      return { success: false, error: 'System error: ' + e.message };
+  ipcMain.handle('settings:reset-database', (_, payload) => runReset(payload, 'reset', (db) => {
+    for (const t of ['sale_return_items', 'sale_returns', 'shifts', 'sale_items', 'void_log', 'khata_transactions',
+      'sales', 'cash_flow_entries', 'supplier_transactions', 'purchases']) {
+      db.prepare(`DELETE FROM ${t}`).run();
     }
-  });
+    db.prepare("DELETE FROM stock_movements WHERE reason IN ('sale','void','return')").run();
+    db.prepare('UPDATE fbr_sequence SET last_number = 0 WHERE id = 1').run();
+    db.prepare('UPDATE customers SET balance = 0').run();
+    db.prepare('UPDATE suppliers SET balance = 0').run();
+  }));
 
   // ─────────────────────────────────────────────
   // Full Factory Reset — wipes EVERYTHING
   // After success the renderer must call requestRelaunch()
   // ─────────────────────────────────────────────
   ipcMain.handle('settings:reset-full-database', async (_, payload) => {
-    const { adminPin } = payload || {};
-    console.log('[Full Reset] Handler invoked.');
-
-    try {
-      const db = getDb();
-
-      // Verify admin PIN against any active admin
-      const admins = db.prepare("SELECT pin_hash, name FROM users WHERE role = 'admin' AND active = 1").all();
-      let authorized = false;
-      for (const admin of admins) {
-        const match = await bcrypt.compare(String(adminPin), admin.pin_hash);
-        if (match) { authorized = true; console.log(`[Full Reset] Authorized by: ${admin.name}`); break; }
+    const result = await runReset(payload, 'factory-reset', (db) => {
+      for (const t of ['sale_return_items', 'sale_returns', 'shifts', 'stock_movements', 'staff_payments', 'leaves', 'attendance', 'staff',
+        'payment_allocations', 'installments', 'recovery_logs', 'audit_logs', 'notifications', 'ledger_transactions', 'payments',
+        'supplier_transactions', 'purchases', 'cash_flow_entries', 'credit_limits', 'financial_snapshots', 'sale_items', 'void_log',
+        'khata_transactions', 'sales', 'customers', 'suppliers', 'variants', 'products', 'categories', 'login_attempts',
+        'activity_logs', 'users']) {
+        db.prepare(`DELETE FROM ${t}`).run();
       }
-      if (!authorized) return { success: false, error: 'Unauthorized: Invalid Admin PIN.' };
-
-      db.pragma('foreign_keys = OFF');
-      try {
-        // Wipe all transactional + catalog data
-        db.prepare('DELETE FROM payment_allocations').run();
-        db.prepare('DELETE FROM installments').run();
-        db.prepare('DELETE FROM recovery_logs').run();
-        db.prepare('DELETE FROM audit_logs').run();
-        db.prepare('DELETE FROM notifications').run();
-        db.prepare('DELETE FROM ledger_transactions').run();
-        db.prepare('DELETE FROM payments').run();
-        db.prepare('DELETE FROM supplier_transactions').run();
-        db.prepare('DELETE FROM purchases').run();
-        db.prepare('DELETE FROM cash_flow_entries').run();
-        db.prepare('DELETE FROM credit_limits').run();
-        db.prepare('DELETE FROM financial_snapshots').run();
-        db.prepare('DELETE FROM sale_items').run();
-        db.prepare('DELETE FROM void_log').run();
-        db.prepare('DELETE FROM khata_transactions').run();
-        db.prepare('DELETE FROM sales').run();
-        db.prepare('DELETE FROM customers').run();
-        db.prepare('DELETE FROM suppliers').run();
-        db.prepare('DELETE FROM variants').run();
-        db.prepare('DELETE FROM products').run();
-        db.prepare('DELETE FROM categories').run();
-        db.prepare('DELETE FROM users').run();
-        db.prepare('UPDATE fbr_sequence SET last_number = 0 WHERE id = 1').run();
-        // Reset store settings to blank — setup wizard must rerun
-        // Pakistan tax defaults: 16% cash, 5% card
-        db.prepare(`
-          UPDATE store_settings SET
-            name = 'My Store', name_urdu = '', address = '', phone = '',
-            ntn = '', strn = '', province = 'Punjab', receipt_footer = '',
-            receipt_printer = '', cash_tax_rate = 16, card_tax_rate = 5,
-            logo_base64 = NULL, setup_complete = 0, onboarding_completed = 0
-          WHERE id = 1
-        `).run();
-        console.log('[Full Reset] Complete. App must relaunch.');
-        return { success: true };
-      } finally {
-        db.pragma('foreign_keys = ON');
-      }
-    } catch (e) {
-      console.error('[Full Reset] CRITICAL ERROR:', e);
-      return { success: false, error: 'System error: ' + e.message };
-    }
+      db.prepare('UPDATE fbr_sequence SET last_number = 0 WHERE id = 1').run();
+      // Reset store settings to blank - setup wizard must rerun
+      db.prepare(`
+        UPDATE store_settings SET
+          name = 'My Store', name_urdu = '', address = '', phone = '',
+          ntn = '', strn = '', province = '', region = NULL, country = NULL, receipt_footer = '',
+          receipt_printer = '', cash_tax_rate = 0, card_tax_rate = 0,
+          currency_code = NULL, tax_label = NULL, tax_id_label = NULL, tax_id2_label = NULL,
+          invoice_prefix = NULL, require_shift = 0, role_permissions = NULL,
+          logo_base64 = NULL, setup_complete = 0, onboarding_completed = 0
+        WHERE id = 1
+      `).run();
+    });
+    if (result.success) clearSession();
+    return result;
   });
 }
 
-module.exports = { registerReportHandlers };
+module.exports = { registerReportHandlers, saveStoreSettings };

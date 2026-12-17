@@ -30,8 +30,8 @@ export default function LedgerDashboard() {
         return;
       }
       const res = await window.api.posGetLedgerOverviewFiltered(params || {});
-      if (res && typeof res === 'object') {
-        setOverview(res);
+      if (res?.success) {
+        setOverview(res.data);
       } else {
         console.error('[Dashboard] Failed to fetch overview:', res);
       }

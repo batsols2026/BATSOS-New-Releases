@@ -1,3 +1,4 @@
+import { variantLabel } from '../../utils/variantLabel';
 import React, { useEffect, useRef, useState } from 'react';
 import { Package, Plus, Trash2, X, ShoppingCart, PackagePlus, History } from 'lucide-react';
 import { formatPKR } from '../../utils/formatPKR';
@@ -71,7 +72,7 @@ export default function BulkBuy() {
       setItems([...items, {
         variantId: variant.id,
         productName: variant.productName,
-        variantDesc: `${variant.size} / ${variant.color}`,
+        variantDesc: variantLabel(variant),
         quantity: 1,
         costPrice: (variant.cost_price || 0) / 100,  // DB is paisa → show as PKR
         currentStock: variant.stock,
@@ -104,6 +105,7 @@ export default function BulkBuy() {
     const salePricePaisa  = Math.round(Number(quickAddForm.salePrice)  * 100);
     const costPricePaisa  = Math.round(Number(quickAddForm.costPrice || 0) * 100);
     const res = await window.api.posSaveProduct({
+      userId: user?.id,
       product:  { name: quickAddForm.name, name_urdu: '', sku: null, category: '', tax_rate: 0 },
       variants: [{ size: 'Default', color: 'Default', barcode: '', cost_price: costPricePaisa, sale_price: salePricePaisa, stock_qty: 0 }],
     });
@@ -136,8 +138,8 @@ export default function BulkBuy() {
 
     // Validate payment amounts (spot payment auto-uses full amount, no validation needed)
     if (paymentType === 'partial') {
-      const amount = parseInt(partialPaymentAmount || 0);
-      if (amount === 0 || amount >= totalAmountPKR) {
+      const amount = Number(partialPaymentAmount || 0);
+      if (!Number.isFinite(amount) || amount <= 0 || amount >= totalAmountPKR) {
         setToast({ type: 'error', message: 'Partial payment must be more than 0 and less than total' });
         setTimeout(() => setToast(null), 3000);
         return;
@@ -148,18 +150,25 @@ export default function BulkBuy() {
 
     const paidAmount = paymentType === 'spot'
       ? Math.round(totalAmountPKR * 100)
-      : (paymentType === 'partial' ? Math.round(parseInt(partialPaymentAmount || 0) * 100) : 0);
+      : (paymentType === 'partial' ? Math.round(Number(partialPaymentAmount || 0) * 100) : 0);
 
-    const res = await window.api.posRecordBulkPurchase({
-      supplierId: Number(supplierId),
-      items: items.map(i => ({ variantId: i.variantId, quantity: i.quantity, costPrice: Math.round(i.costPrice * 100) })),
-      totalAmount: Math.round(totalAmountPKR * 100),
-      notes: notes || null,
-      cashierId: user?.id || 1,
-      paymentType,
-      paidAmount,
-      paymentMethod: 'cash',
-    });
+    let res;
+    try {
+      res = await window.api.posRecordBulkPurchase({
+        supplierId: Number(supplierId),
+        items: items.map(i => ({ variantId: i.variantId, quantity: i.quantity, costPrice: Math.round(i.costPrice * 100) })),
+        totalAmount: Math.round(totalAmountPKR * 100),
+        notes: notes || null,
+        cashierId: user?.id || 1,
+        paymentType,
+        paidAmount,
+        paymentMethod: 'cash',
+      });
+    } catch (err) {
+      res = { success: false, error: err.message };
+    } finally {
+      setSubmitting(false);
+    }
 
     if (res?.success) {
       setToast({ type: 'success', message: 'Purchase recorded! Stock updated.' });
@@ -177,8 +186,6 @@ export default function BulkBuy() {
       setToast({ type: 'error', message: res?.error || 'Failed to record purchase.' });
       setTimeout(() => setToast(null), 3000);
     }
-
-    setSubmitting(false);
   };
 
   return (
@@ -235,7 +242,7 @@ export default function BulkBuy() {
                     className="w-full text-left px-4 py-3 hover:bg-slate-800 border-b border-slate-800 last:border-none flex justify-between items-center">
                     <div>
                       <p className="text-sm font-bold text-slate-200">{v.productName}</p>
-                      <p className="text-xs text-slate-500">{v.size} / {v.color}{v.productSku ? ` · SKU: ${v.productSku}` : ''} · Stock: {v.stock ?? 0}</p>
+                      <p className="text-xs text-slate-500">{[variantLabel(v), v.productSku ? `SKU: ${v.productSku}` : '', `Stock: ${v.stock ?? 0}`].filter(Boolean).join(' - ')}</p>
                     </div>
                     <Plus className="w-4 h-4 text-indigo-400 shrink-0" />
                   </button>
@@ -285,7 +292,7 @@ export default function BulkBuy() {
                 </div>
               </div>
             </div>
-            <p className="text-[10px] text-slate-500">Product will be saved to inventory with Default size/color. You can add more variants later in Inventory.</p>
+            <p className="text-[10px] text-slate-500">Product will be saved to inventory as a single item. You can add options (sizes, packs, etc.) later in Inventory.</p>
             <div className="flex gap-2 pt-1">
               <button onClick={() => setShowQuickAdd(false)} className="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-400 rounded-lg text-xs font-bold uppercase tracking-widest transition-all">Cancel</button>
               <button onClick={handleQuickAdd} disabled={quickAdding}

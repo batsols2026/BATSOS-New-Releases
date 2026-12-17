@@ -2,14 +2,20 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { Chart, registerables } from 'chart.js';
 import MetricCard from '../MetricCard';
 import DateRangePicker from '../DateRangePicker';
-import { formatPKR, formatPKRShort } from '../../utils/formatPKR';
-import { getAllTime, getToday } from '../../utils/dateHelpers';
+import { formatPKR, formatPKRShort, formatQty, getCurrencySymbol } from '../../utils/formatPKR';
+import { getAllTime } from '../../utils/dateHelpers';
 import { RefreshCw } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import { useStoreSettings } from '../../hooks/useStoreSettings';
+import { variantLabel } from '../../utils/variantLabel';
 
 Chart.register(...registerables);
 
 export default function DailySummary() {
-  // Default to last 30 days so there is always meaningful data on screen
+  const { can } = useAuth();
+  const canSeeProfit = can('view_cost_profit');
+  const settings = useStoreSettings();
+  const taxLabel = settings?.tax_label || 'Tax';
   const [range, setRange]     = useState(getAllTime());
   const [data, setData]       = useState(null);
   const [loading, setLoading] = useState(true);
@@ -68,7 +74,7 @@ export default function DailySummary() {
       data: {
         labels,
         datasets: [{
-          label: 'Revenue (PKR)',
+          label: 'Revenue',
           data: revenues,
           backgroundColor: revenues.map(v =>
             v === peaked && peaked > 0 ? 'rgba(16, 185, 129, 0.85)' : 'rgba(26, 86, 219, 0.7)'
@@ -87,7 +93,7 @@ export default function DailySummary() {
           legend: { display: false },
           tooltip: {
             callbacks: {
-              label: ctx => ` ₨ ${ctx.parsed.y.toLocaleString('en-PK')}`,
+              label: ctx => ` ${formatPKR(Math.round(ctx.parsed.y * 100))}`,
             },
           },
         },
@@ -101,7 +107,7 @@ export default function DailySummary() {
             ticks: {
               color: '#94a3b8',
               font: { size: 11 },
-              callback: v => `₨ ${formatPKRShort(v * 100)}`,
+              callback: v => `${getCurrencySymbol()} ${formatPKRShort(v * 100)}`,
             },
             beginAtZero: true,
           },
@@ -144,17 +150,24 @@ export default function DailySummary() {
 
       {/* Metric Cards — 3×3 grid */}
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
-        <MetricCard icon="₨" label="Total Revenue"      value={formatPKR(d.total_revenue)}     accent="bg-pkr/20"     loading={loading} />
-        <MetricCard icon="📈" label="Gross Profit"      value={formatPKR(d.gross_profit)}      accent="bg-emerald-500/20" loading={loading} />
-        <MetricCard icon="📦" label="Cost of Goods (COGS)" value={formatPKR(d.total_cost)}    accent="bg-slate-700/20"  loading={loading} />
+        <MetricCard icon="💰" label="Net Revenue (after returns)" value={formatPKR(d.net_revenue ?? d.total_revenue)} accent="bg-pkr/20" loading={loading} />
+        {canSeeProfit && <MetricCard icon="📈" label="Gross Profit"         value={formatPKR(d.gross_profit)}  accent="bg-emerald-500/20" loading={loading} />}
+        {canSeeProfit && <MetricCard icon="📦" label="Cost of Goods (COGS)" value={formatPKR(d.total_cost)}    accent="bg-slate-700/20"  loading={loading} />}
         <MetricCard icon="🧾" label="Transactions"      value={String(d.transaction_count ?? 0)} accent="bg-brand-600/20" loading={loading} />
-        <MetricCard icon="👕" label="Items Sold"        value={String(d.items_sold ?? 0)}       accent="bg-purple-500/20" loading={loading} />
+        <MetricCard icon="🛒" label="Units Sold (net)"  value={formatQty(d.items_sold ?? 0)}     accent="bg-purple-500/20" loading={loading} />
         <MetricCard icon="💸" label="Total Discounts"   value={formatPKR(d.total_discount)}    accent="bg-rose-500/20"   loading={loading} />
-        <MetricCard icon="🏦" label="GST Collected"     value={formatPKR(d.total_gst)}          accent="bg-amber-500/20"  loading={loading} />
+        <MetricCard icon="🏦" label={`${taxLabel} Collected`} value={formatPKR(d.total_gst)}   accent="bg-amber-500/20"  loading={loading} />
         <MetricCard icon="📊" label="Avg. Transaction"  value={formatPKR(d.avg_transaction)}    accent="bg-info/20"    loading={loading} />
         <MetricCard
+          icon="↩"
+          label="Returns"
+          value={`${d.return_count || 0} (${formatPKR(d.returns_total || 0)})`}
+          accent="bg-amber-500/20"
+          loading={loading}
+        />
+        <MetricCard
           icon="🚫"
-          label="Voids / Refunds"
+          label="Voids"
           value={`${d.void_count || 0} (${formatPKR(d.void_total || 0)})`}
           accent="bg-danger/20"
           loading={loading}
@@ -191,10 +204,10 @@ export default function DailySummary() {
                 <div key={i} className="flex items-center justify-between p-2.5 bg-surface-900/50 rounded-lg border border-surface-700">
                   <div className="min-w-0">
                     <p className="text-xs font-medium text-slate-200 truncate">{item.name}</p>
-                    <p className="text-[10px] text-slate-500 uppercase">{item.size} / {item.color}</p>
+                    {variantLabel(item) && <p className="text-[10px] text-slate-500 uppercase">{variantLabel(item)}</p>}
                   </div>
-                  <div className={`text-xs font-bold px-2 py-0.5 rounded ${item.stock <= 0 ? 'bg-red-500/20 text-red-400' : 'bg-amber-500/20 text-amber-400'}`}>
-                    {item.stock} left
+                  <div className={`text-xs font-bold px-2 py-0.5 rounded shrink-0 ${item.stock <= 0 ? 'bg-red-500/20 text-red-400' : 'bg-amber-500/20 text-amber-400'}`}>
+                    {formatQty(item.stock)}{item.unit && item.unit !== 'pcs' ? ` ${item.unit}` : ''} left
                   </div>
                 </div>
               ))

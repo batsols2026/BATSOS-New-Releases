@@ -1,6 +1,7 @@
 const Database = require('better-sqlite3');
 const path = require('path');
 const { app } = require('electron');
+const { buildDefaultPermissions } = require('./permissions');
 
 let db;
 let DB_PATH;
@@ -14,6 +15,8 @@ async function initDatabase() {
   if (!DB_PATH) {
     DB_PATH = path.join(app.getPath('userData'), 'batpos.db');
   }
+  // A restore chosen in Settings is swapped in here, before the database is opened.
+  require('./backup').applyPendingRestore(DB_PATH);
   db = new Database(DB_PATH);
 
   // Enable WAL mode for crash safety (critical for Pakistan load-shedding)
@@ -25,6 +28,19 @@ async function initDatabase() {
   seedSampleData();
 
   return db;
+}
+
+function closeDatabase() {
+  if (!db) return;
+  try {
+    if (db.open) {
+      db.pragma('wal_checkpoint(TRUNCATE)');
+      db.close();
+    }
+  } catch (e) {
+    console.error('[DB] Close failed:', e.message);
+  }
+  db = null;
 }
 
 /**
@@ -181,6 +197,167 @@ function runMigrations() {
     )
   `);
 
+  // ── BATSOS 3.0 additions ──────────────────────────────────────────
+  // Regional / tax / access settings
+  addIfMissing('store_settings', 'role_permissions', 'TEXT');
+  addIfMissing('store_settings', 'require_shift',    'INTEGER DEFAULT 0');
+  addIfMissing('store_settings', 'currency_code',    'TEXT');
+  addIfMissing('store_settings', 'tax_label',        'TEXT');
+  addIfMissing('store_settings', 'tax_id_label',     'TEXT');
+  addIfMissing('store_settings', 'tax_id2_label',    'TEXT');
+  addIfMissing('store_settings', 'country',          'TEXT');
+  addIfMissing('store_settings', 'region',           'TEXT');
+  addIfMissing('store_settings', 'invoice_prefix',   'TEXT');
+
+  // Existing (already set up) shops keep their Pakistan defaults and FBR- numbering.
+  db.prepare(`
+    UPDATE store_settings SET
+      currency_code  = COALESCE(currency_code, 'PKR'),
+      tax_label      = COALESCE(tax_label, 'GST'),
+      tax_id_label   = COALESCE(tax_id_label, 'NTN'),
+      tax_id2_label  = COALESCE(tax_id2_label, 'STRN'),
+      country        = COALESCE(country, 'Pakistan'),
+      region         = COALESCE(region, province),
+      invoice_prefix = COALESCE(invoice_prefix, 'FBR-')
+    WHERE setup_complete = 1 AND (currency_code IS NULL OR invoice_prefix IS NULL OR tax_label IS NULL)
+  `).run();
+
+  // Products: units of measure + reorder level
+  addIfMissing('products', 'unit',          "TEXT DEFAULT 'pcs'");
+  addIfMissing('products', 'allow_decimal', 'INTEGER DEFAULT 0');
+  addIfMissing('products', 'reorder_level', 'REAL DEFAULT 5');
+
+  // Sales: shift link
+  addIfMissing('sales', 'shift_id', 'INTEGER');
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS stock_movements (
+      id            INTEGER PRIMARY KEY AUTOINCREMENT,
+      variant_id    INTEGER NOT NULL REFERENCES variants(id),
+      product_id    INTEGER REFERENCES products(id),
+      change_qty    REAL NOT NULL,
+      balance_after REAL,
+      reason        TEXT NOT NULL,
+      reference     TEXT,
+      notes         TEXT,
+      user_id       INTEGER REFERENCES users(id),
+      created_at    TEXT DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_stock_movements_variant ON stock_movements(variant_id);
+    CREATE INDEX IF NOT EXISTS idx_stock_movements_product ON stock_movements(product_id);
+
+    CREATE TABLE IF NOT EXISTS staff (
+      id            INTEGER PRIMARY KEY AUTOINCREMENT,
+      name          TEXT NOT NULL,
+      phone         TEXT,
+      national_id   TEXT,
+      address       TEXT,
+      designation   TEXT,
+      salary_type   TEXT DEFAULT 'monthly' CHECK(salary_type IN ('monthly','daily','hourly')),
+      salary_amount INTEGER DEFAULT 0,
+      joining_date  TEXT,
+      user_id       INTEGER REFERENCES users(id),
+      active        INTEGER DEFAULT 1,
+      notes         TEXT,
+      created_at    TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS attendance (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      staff_id   INTEGER NOT NULL REFERENCES staff(id),
+      date       TEXT NOT NULL,
+      status     TEXT NOT NULL CHECK(status IN ('present','absent','half_day','leave','holiday','late')),
+      check_in   TEXT,
+      check_out  TEXT,
+      notes      TEXT,
+      created_at TEXT DEFAULT (datetime('now')),
+      UNIQUE(staff_id, date)
+    );
+
+    CREATE TABLE IF NOT EXISTS leaves (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      staff_id    INTEGER NOT NULL REFERENCES staff(id),
+      type        TEXT NOT NULL,
+      start_date  TEXT NOT NULL,
+      end_date    TEXT NOT NULL,
+      days        REAL NOT NULL,
+      paid        INTEGER DEFAULT 1,
+      reason      TEXT,
+      status      TEXT DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
+      decided_by  INTEGER REFERENCES users(id),
+      created_at  TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS staff_payments (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      staff_id   INTEGER NOT NULL REFERENCES staff(id),
+      type       TEXT NOT NULL CHECK(type IN ('salary','advance','bonus','deduction')),
+      amount     INTEGER NOT NULL,
+      period     TEXT,
+      method     TEXT DEFAULT 'cash',
+      notes      TEXT,
+      paid_by    INTEGER REFERENCES users(id),
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS shifts (
+      id            INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id       INTEGER NOT NULL REFERENCES users(id),
+      opened_at     TEXT DEFAULT (datetime('now')),
+      opening_float INTEGER DEFAULT 0,
+      closed_at     TEXT,
+      closed_by     INTEGER REFERENCES users(id),
+      counted_cash  INTEGER,
+      expected_cash INTEGER,
+      variance      INTEGER,
+      notes         TEXT,
+      status        TEXT DEFAULT 'open' CHECK(status IN ('open','closed'))
+    );
+
+    CREATE TABLE IF NOT EXISTS sale_returns (
+      id            INTEGER PRIMARY KEY AUTOINCREMENT,
+      sale_id       INTEGER NOT NULL REFERENCES sales(id),
+      return_number TEXT UNIQUE NOT NULL,
+      user_id       INTEGER REFERENCES users(id),
+      shift_id      INTEGER,
+      refund_method TEXT NOT NULL CHECK(refund_method IN ('cash','card','credit')),
+      total         INTEGER NOT NULL,
+      reason        TEXT,
+      created_at    TEXT DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS sale_return_items (
+      id            INTEGER PRIMARY KEY AUTOINCREMENT,
+      return_id     INTEGER NOT NULL REFERENCES sale_returns(id),
+      sale_item_id  INTEGER NOT NULL REFERENCES sale_items(id),
+      variant_id    INTEGER REFERENCES variants(id),
+      quantity      REAL NOT NULL,
+      amount        INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_attendance_date        ON attendance(date);
+    CREATE INDEX IF NOT EXISTS idx_staff_payments_staff   ON staff_payments(staff_id);
+    CREATE INDEX IF NOT EXISTS idx_sale_returns_sale      ON sale_returns(sale_id);
+    CREATE INDEX IF NOT EXISTS idx_sale_return_items_item ON sale_return_items(sale_item_id);
+  `);
+
+  // Every login account gets a linked staff profile (Staff module owns user management now)
+  db.prepare(`
+    INSERT INTO staff (name, designation, user_id, active)
+    SELECT u.name,
+           CASE u.role WHEN 'admin' THEN 'Owner / Admin' WHEN 'manager' THEN 'Manager' ELSE 'Cashier' END,
+           u.id, u.active
+    FROM users u
+    WHERE NOT EXISTS (SELECT 1 FROM staff s WHERE s.user_id = u.id)
+  `).run();
+
+  // Role permissions: seed from the legacy cashier_access setting
+  const permRow = db.prepare('SELECT role_permissions, cashier_access, allow_credit FROM store_settings WHERE id = 1').get();
+  if (permRow && !permRow.role_permissions) {
+    db.prepare('UPDATE store_settings SET role_permissions = ? WHERE id = 1')
+      .run(JSON.stringify(buildDefaultPermissions(permRow.cashier_access)));
+  }
+
   // Performance indexes — idempotent, safe to run on every startup
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_sale_items_sale_id    ON sale_items(sale_id);
@@ -191,6 +368,13 @@ function runMigrations() {
     CREATE INDEX IF NOT EXISTS idx_sales_customer_id     ON sales(customer_id);
     CREATE INDEX IF NOT EXISTS idx_sales_created_at      ON sales(created_at);
     CREATE INDEX IF NOT EXISTS idx_sales_cashier_id      ON sales(cashier_id);
+    CREATE INDEX IF NOT EXISTS idx_sales_shift_id        ON sales(shift_id);
+    CREATE INDEX IF NOT EXISTS idx_variants_product_id   ON variants(product_id);
+    CREATE INDEX IF NOT EXISTS idx_cash_flow_notes       ON cash_flow_entries(notes);
+    CREATE INDEX IF NOT EXISTS idx_cash_flow_created_at  ON cash_flow_entries(created_at);
+    CREATE INDEX IF NOT EXISTS idx_shifts_user_status    ON shifts(user_id, status);
+    CREATE INDEX IF NOT EXISTS idx_login_attempts_user   ON login_attempts(user_id, attempted_at);
+    CREATE INDEX IF NOT EXISTS idx_stock_movements_created ON stock_movements(created_at);
   `);
 }
 
@@ -495,9 +679,9 @@ function seedSampleData() {
   console.log('[DB] Fresh install — setup wizard will run on first launch.');
 
   db.prepare(`
-    INSERT INTO store_settings (id, name, setup_complete)
-    VALUES (1, 'My Store', 0)
-  `).run();
+    INSERT INTO store_settings (id, name, setup_complete, cash_tax_rate, card_tax_rate, role_permissions)
+    VALUES (1, 'My Store', 0, 0, 0, ?)
+  `).run(JSON.stringify(buildDefaultPermissions('["ledger"]')));
 }
 
-module.exports = { initDatabase, getDb };
+module.exports = { initDatabase, getDb, closeDatabase };

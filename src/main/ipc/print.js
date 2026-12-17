@@ -10,6 +10,7 @@ function registerPrintHandlers() {
   });
 
   ipcMain.handle('print:silent', async (event, htmlContent) => {
+    if (typeof htmlContent !== 'string' || !htmlContent) return { success: false, error: 'Nothing to print.' };
     const db = getDb();
     const settings = db.prepare('SELECT receipt_printer FROM store_settings WHERE id = 1').get();
     const printerName = settings?.receipt_printer || '';
@@ -19,8 +20,16 @@ function registerPrintHandlers() {
         show: false,
         webPreferences: {
           nodeIntegration: false,
-          contextIsolation: true
+          contextIsolation: true,
+          sandbox: true,
+          javascript: false,
         }
+      });
+
+      printWindow.webContents.on('did-fail-load', (_e, _code, desc) => {
+        resolve({ success: false, error: desc || 'Could not prepare the receipt.' });
+        printWindow?.close();
+        printWindow = null;
       });
 
       printWindow.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(htmlContent));

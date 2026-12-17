@@ -3,10 +3,10 @@ import { LayoutGrid, Package, BookOpen, BarChart3, Settings, ChevronRight, X } f
 
 const STEPS = [
   {
-    title: 'Welcome to BATPOS',
+    title: 'Welcome to BATSOS',
     desc: 'Your professional retail management system',
     icon: '👋',
-    content: 'BATPOS helps you manage sales, inventory, customers, and reports. Let\'s take a quick tour to get you started.',
+    content: 'BATSOS helps you run your whole shop - sales, stock, customers, suppliers, staff and reports. Let\'s take a quick tour to get you started.',
   },
   {
     title: 'Register - Your POS Checkout',
@@ -18,7 +18,7 @@ const STEPS = [
     title: 'Inventory - Manage Your Stock',
     desc: 'Organize your product catalog',
     icon: <Package className="w-12 h-12 text-emerald-400" />,
-    content: 'Add products, set prices and cost prices, manage variants (size/color), organize into categories, and monitor stock levels.',
+    content: 'Add products, set prices and cost prices, manage options (size, pack, flavor...), organize into categories, and monitor stock levels.',
   },
   {
     title: 'Ledger - Track Everything',

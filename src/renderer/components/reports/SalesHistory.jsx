@@ -5,6 +5,9 @@ import { formatPKR } from '../../utils/formatPKR';
 import { formatDateTime, getAllTime } from '../../utils/dateHelpers';
 import VoidModal from './VoidModal';
 import ReceiptModal from './ReceiptModal';
+import ReturnModal from './ReturnModal';
+import { useAuth } from '../../context/AuthContext';
+import { useStoreSettings } from '../../hooks/useStoreSettings';
 
 const STATUS_BADGE = {
   completed: 'bg-success/20 text-success border border-success/30',
@@ -19,6 +22,9 @@ const PAYMENT_BADGE = {
 };
 
 export default function SalesHistory({ toast }) {
+  const { can } = useAuth();
+  const settings = useStoreSettings();
+  const [returnSale, setReturnSale] = useState(null);
   const [range, setRange]       = useState(getAllTime());
   const [cashiers, setCashiers] = useState([]);
   const [filter, setFilter]     = useState({ cashier_id: '', payment_method: '' });
@@ -68,25 +74,30 @@ export default function SalesHistory({ toast }) {
       key: 'created_at', label: 'Date & Time', nowrap: true,
       render: v => <span className="text-xs">{formatDateTime(v)}</span>,
     },
-    { key: 'cashier_name', label: 'Cashier' },
+    { key: 'cashier_name', label: 'Served by' },
     { key: 'item_count',   label: 'Items', align: 'right' },
     {
       key: 'subtotal', label: 'Subtotal', align: 'right',
       render: v => formatPKR(v),
     },
     {
-      key: 'tax_amount', label: 'GST', align: 'right',
+      key: 'tax_amount', label: settings?.tax_label || 'Tax', align: 'right',
       render: v => <span className="text-amber-400">{formatPKR(v)}</span>,
     },
     {
       key: 'total', label: 'Total', align: 'right',
-      render: v => <span className="font-semibold text-slate-100">{formatPKR(v)}</span>,
+      render: (v, row) => (
+        <div className="text-right">
+          <span className="font-semibold text-slate-100">{formatPKR(v)}</span>
+          {row.returned_total > 0 && <p className="text-[10px] text-amber-400">-{formatPKR(row.returned_total)} returned</p>}
+        </div>
+      ),
     },
     {
       key: 'payment_method', label: 'Payment',
       render: v => (
         <span className={`text-xs px-2 py-0.5 rounded uppercase font-medium ${PAYMENT_BADGE[v] || 'bg-surface-700 text-slate-300'}`}>
-          {v}
+          {v === 'khata' ? 'credit' : v}
         </span>
       ),
     },
@@ -108,7 +119,15 @@ export default function SalesHistory({ toast }) {
           >
             View
           </button>
-          {row.status !== 'voided' && (
+          {row.status !== 'voided' && can('refund') && row.returned_total < row.total && (
+            <button
+              onClick={() => setReturnSale(row)}
+              className="px-2 py-1 text-xs bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 rounded font-medium transition-colors"
+            >
+              Return
+            </button>
+          )}
+          {row.status !== 'voided' && can('void_sale') && !(row.returned_total > 0) && (
             <button
               onClick={() => setVoidModal(row)}
               className="px-2 py-1 text-xs bg-danger/20 hover:bg-danger/30 border border-danger/30 text-danger rounded font-medium transition-colors"
@@ -138,7 +157,7 @@ export default function SalesHistory({ toast }) {
           onChange={e => setFilter(f => ({ ...f, cashier_id: e.target.value }))}
           className="bg-surface-800 border border-surface-600 text-sm text-slate-700 rounded px-3 py-1.5 pr-10 focus:outline-none focus:border-brand-500"
         >
-          <option value="">All Cashiers</option>
+          <option value="">All Staff</option>
           {cashiers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
 
@@ -150,7 +169,7 @@ export default function SalesHistory({ toast }) {
           <option value="">All Methods</option>
           <option value="cash">Cash</option>
           <option value="card">Card</option>
-          <option value="khata">Khata</option>
+          <option value="khata">Credit</option>
         </select>
 
         <button
@@ -179,6 +198,13 @@ export default function SalesHistory({ toast }) {
           onClose={() => setVoidModal(null)}
           onSuccess={() => { setVoidModal(null); load(); toast?.success('Sale voided successfully.'); }}
           toast={toast}
+        />
+      )}
+      {returnSale && (
+        <ReturnModal
+          saleId={returnSale.id}
+          onClose={() => setReturnSale(null)}
+          onDone={() => { load(); toast?.success('Return recorded.'); }}
         />
       )}
       {receiptModal && (

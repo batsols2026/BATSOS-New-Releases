@@ -103,7 +103,7 @@ export default function VoidModal({ sale, onClose, onSuccess, toast }) {
           {/* Admin PIN */}
           <div>
             <label className="block text-xs font-medium text-surface-300 mb-1.5">
-              Admin PIN <span className="text-danger">*</span>
+              Admin or Manager PIN <span className="text-danger">*</span>
             </label>
             <input
               type="password"
@@ -111,7 +111,7 @@ export default function VoidModal({ sale, onClose, onSuccess, toast }) {
               maxLength={8}
               value={pin}
               onChange={e => setPin(e.target.value.replace(/\D/g, ''))}
-              placeholder="Enter admin PIN to confirm"
+              placeholder="Admin or authorised manager PIN"
               className="w-full bg-surface-900 border border-surface-600 text-slate-200 text-sm rounded-btn px-3 py-2 focus:outline-none focus:border-brand-500 placeholder-surface-500 font-mono tracking-widest"
             />
           </div>

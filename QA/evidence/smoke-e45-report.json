@@ -1,0 +1,42 @@
+{
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) batpos-v2/3.0.0 Chrome/156.0.8078.157 Electron/45.8.1 Safari/537.36",
+  "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-src 'none';",
+  "hasApi": true,
+  "nodeExposed": false,
+  "evalBlockedByCsp": "EvalError",
+  "setupStatus": {
+    "needsSetup": true
+  },
+  "setup": {
+    "success": true
+  },
+  "setupAgain": {
+    "success": false,
+    "error": "Setup has already been completed."
+  },
+  "login": {
+    "success": true,
+    "role": "admin"
+  },
+  "licenceStatus": {
+    "active": false,
+    "hasLicense": false,
+    "message": "No license found"
+  },
+  "catalogWithoutLicence": {
+    "success": false,
+    "error": "This shop's licence is not active. Ask the owner to renew it.",
+    "denied": true
+  },
+  "saveProductWithoutLicence": {
+    "success": false,
+    "error": "This shop's licence is not active. Ask the owner to renew it.",
+    "denied": true
+  },
+  "backupWithoutLicence": {
+    "success": true,
+    "file": "batsos-2026-12-17T05-36-04-979Z.db.gz"
+  },
+  "screenText": "Activate Your License Enter the license key provided to you to unlock BATSOS. License Required Enter the license key that was assigned to your store to get started. LICENSE KEY ACTIVATE LICENSE Contact Support: +92 3218459116 BATSOS © 2026",
+  "logs": []
+}

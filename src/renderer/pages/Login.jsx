@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { Lock, User as UserIcon, Delete } from 'lucide-react';
 import Toast from '../components/Toast';
-import { BatposWordmark } from '../components/BatposLogo';
+import { BatsosWordmark } from '../components/BatsosLogo';
 
 export default function Login() {
   const { login } = useAuth();
@@ -85,7 +85,7 @@ export default function Login() {
       {/* Left Side: User Selection */}
       <div className="w-full md:w-1/2 max-w-lg mb-10 md:mb-0 md:pr-10 z-10">
         <div className="mb-8">
-          <BatposWordmark size="lg" className="mb-4" />
+          <BatsosWordmark size="lg" className="mb-4" />
           <p className="text-slate-400 text-sm">Please select your profile to continue</p>
         </div>
 

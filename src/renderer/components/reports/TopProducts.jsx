@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { Chart, registerables } from 'chart.js';
 import DataTable from '../DataTable';
 import DateRangePicker from '../DateRangePicker';
-import { formatPKR } from '../../utils/formatPKR';
+import { formatPKR, formatQty } from '../../utils/formatPKR';
 import { getAllTime } from '../../utils/dateHelpers';
 
 Chart.register(...registerables);
@@ -47,7 +47,7 @@ export default function TopProducts() {
       data: {
         labels,
         datasets: [{
-          label: sortBy === 'units' ? 'Units Sold' : 'Revenue (PKR)',
+          label: sortBy === 'units' ? 'Units Sold' : 'Revenue',
           data:   values,
           backgroundColor: 'rgba(26, 86, 219, 0.75)',
           borderColor:     '#1a56db',
@@ -65,7 +65,7 @@ export default function TopProducts() {
             callbacks: {
               label: ctx => sortBy === 'units'
                 ? ` ${ctx.parsed.x} units`
-                : ` ₨ ${ctx.parsed.x.toLocaleString('en-PK')}`,
+                : ` ${formatPKR(Math.round(ctx.parsed.x * 100))}`,
             },
           },
         },
@@ -87,8 +87,8 @@ export default function TopProducts() {
     { key: '_rank',       label: '#',       render: (_, __, i) => i + 1 },
     { key: 'name',        label: 'Product'  },
     { key: 'sku',         label: 'SKU',     render: v => <span className="font-mono text-xs text-surface-400">{v}</span> },
-    { key: 'variants_sold', label: 'Variants', render: v => <span className="text-xs text-surface-400 truncate max-w-[120px] block">{v || '—'}</span> },
-    { key: 'units_sold',  label: 'Units',   align: 'right', render: v => v ?? 0 },
+    { key: 'variants_sold', label: 'Versions', render: v => <span className="text-xs text-surface-400 truncate max-w-[120px] block">{v || '—'}</span> },
+    { key: 'units_sold',  label: 'Units (net)', align: 'right', render: v => formatQty(v ?? 0) },
     { key: 'revenue',     label: 'Revenue', align: 'right', render: v => <span className="text-pkr font-medium">{formatPKR(v)}</span> },
     { key: 'avg_price',   label: 'Avg. Price', align: 'right', render: v => formatPKR(v || 0) },
   ];

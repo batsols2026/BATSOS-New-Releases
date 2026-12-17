@@ -1,37 +1,78 @@
 import React, { useState } from 'react';
 import { Store, User, Tag, Percent, Check, ChevronRight, ChevronLeft, Plus, X, Delete, Building2, ToggleLeft, ToggleRight, Key, AlertTriangle, Loader } from 'lucide-react';
-import { BatposWordmark } from '../components/BatposLogo';
+import { BatsosWordmark } from '../components/BatsosLogo';
+
 
 const BUSINESS_TYPES = [
-  { id: 'retail',      label: 'Retail / Clothing', emoji: '🛍️', desc: 'Clothing, boutiques, merchandise', customerTerm: 'Customer',
-    categories: ['Shirts','Trousers','Jeans','T-Shirts','Shalwar Kameez','Jackets','Suits','Kurtis','Waistcoats','Kids Wear','Accessories','Fabric'] },
-  { id: 'electronics', label: 'Electronics / Tech',  emoji: '📱', desc: 'Mobile shops, computer stores', customerTerm: 'Customer',
-    categories: ['Mobiles','Accessories','Laptops','Tablets','Cables & Chargers','Cases & Covers','Earphones','Smart Watches'] },
-  { id: 'grocery',     label: 'Grocery / General',  emoji: '🛒', desc: 'Kiryana, supermarkets, general stores', customerTerm: 'Customer',
-    categories: ['Dairy','Vegetables & Fruits','Bakery','Beverages','Snacks','Cleaning Supplies','Personal Care','Frozen Foods'] },
-  { id: 'hardware',    label: 'Hardware / Building', emoji: '🔨', desc: 'Hardware stores, building materials, tools', customerTerm: 'Customer',
-    categories: ['Power Tools','Hand Tools','Building Materials','Paints & Varnish','Fasteners','Plumbing','Electrical','Safety Equipment'] },
-  { id: 'stationery',  label: 'Books / Stationery',  emoji: '📚', desc: 'Bookstores, stationery shops, printing', customerTerm: 'Customer',
-    categories: ['Books','Notebooks','Pens & Pencils','Paper','Envelopes','Folders','Art Supplies','School Supplies'] },
-  { id: 'footwear',    label: 'Footwear / Shoes',    emoji: '👟', desc: 'Shoe stores, footwear retailers', customerTerm: 'Customer',
-    categories: ['Formal Shoes','Casual Shoes','Sports Shoes','Sandals','Boots','Kids Footwear','Socks','Shoe Accessories'] },
-  { id: 'restaurant',  label: 'Restaurant / Food',  emoji: '🍽️', desc: 'Restaurants, cafes, fast food, catering', customerTerm: 'Customer',
-    categories: ['Biryani','Karahi','BBQ','Appetizers','Desserts','Beverages','Breads','Curries','Sandwiches','Pizzas'] },
-  { id: 'pharmacy',    label: 'Pharmacy / Medical', emoji: '💊', desc: 'Drug stores, pharmacies, health supplies', customerTerm: 'Customer',
-    categories: ['Medicines','Vitamins','First Aid','Health Supplements','Medical Devices','Personal Care','Syrup & Liquids'] },
-  { id: 'salon',       label: 'Salon / Spa',        emoji: '💇', desc: 'Hair salons, beauty, spa, barber shops', customerTerm: 'Customer',
-    categories: ['Haircut','Hair Coloring','Facial','Massage','Waxing','Manicure','Pedicure','Threading'] },
-  { id: 'jewelry',     label: 'Jewelry / Gems',     emoji: '💍', desc: 'Jewelry stores, precious metals, gems', customerTerm: 'Customer',
-    categories: ['Gold Jewelry','Silver Jewelry','Diamond','Rings','Necklaces','Bracelets','Earrings','Pendants'] },
-  { id: 'auto',        label: 'Auto / Spare Parts', emoji: '🚗', desc: 'Car parts, motorcycle accessories, repair shop', customerTerm: 'Customer',
-    categories: ['Engine Parts','Tires & Wheels','Batteries','Filters','Lights','Brakes','Interior','Exterior'] },
-  { id: 'bakery',      label: 'Bakery / Confectionery', emoji: '🧁', desc: 'Bakeries, pastries, sweets, breads', customerTerm: 'Customer',
-    categories: ['Breads','Cakes','Cookies','Pastries','Chocolates','Donuts','Cupcakes','Wedding Cakes'] },
-  { id: 'cafe',        label: 'Café / Tea House',   emoji: '☕', desc: 'Coffee shops, tea houses, juice bars', customerTerm: 'Customer',
-    categories: ['Coffee','Tea','Cold Drinks','Smoothies','Shakes','Pastries','Snacks','Desserts'] },
-  { id: 'other',       label: 'Other / Custom',      emoji: '🏪', desc: 'Custom business type - configure your own', customerTerm: 'Customer',
-    categories: ['General','Electronics','Clothing & Apparel','Food & Beverages','Health & Beauty','Home & Living','Stationery & Office','Toys & Games','Accessories','Miscellaneous'] },
+  { id: 'retail',      label: 'General Retail',        emoji: '🛍️', desc: 'General stores, gift shops, variety stores', customerTerm: 'Customer',
+    categories: ['General', 'Household', 'Personal Care', 'Snacks', 'Beverages', 'Gifts', 'Accessories', 'Miscellaneous'] },
+  { id: 'grocery',     label: 'Grocery / Supermarket', emoji: '🛒', desc: 'Kiryana, mini-marts, supermarkets', customerTerm: 'Customer',
+    categories: ['Dairy', 'Fruits & Vegetables', 'Bakery', 'Beverages', 'Snacks', 'Rice & Grains', 'Spices', 'Cleaning Supplies', 'Personal Care', 'Frozen Foods'] },
+  { id: 'electronics', label: 'Electronics',           emoji: '💻', desc: 'Computers, appliances, gadgets', customerTerm: 'Customer',
+    categories: ['Laptops', 'Accessories', 'Cables & Chargers', 'Audio', 'Appliances', 'Storage', 'Networking', 'Smart Devices'] },
+  { id: 'mobile',      label: 'Mobile & Repair',       emoji: '📱', desc: 'Mobile phones, accessories and repair services', customerTerm: 'Customer',
+    categories: ['Phones', 'Covers & Cases', 'Chargers', 'Earphones', 'Screen Protectors', 'Repair Service', 'Parts', 'Smart Watches'] },
+  { id: 'pharmacy',    label: 'Pharmacy / Medical',    emoji: '💊', desc: 'Drug stores, medical supplies', customerTerm: 'Patient',
+    categories: ['Medicines', 'Vitamins', 'First Aid', 'Supplements', 'Medical Devices', 'Baby Care', 'Personal Care', 'Syrups'] },
+  { id: 'restaurant',  label: 'Restaurant / Food',     emoji: '🍽️', desc: 'Restaurants, fast food, takeaway, catering', customerTerm: 'Guest',
+    categories: ['Starters', 'Main Course', 'Fast Food', 'BBQ', 'Breads', 'Desserts', 'Beverages', 'Deals'] },
+  { id: 'cafe',        label: 'Cafe / Tea House',      emoji: '☕', desc: 'Coffee shops, tea houses, juice bars', customerTerm: 'Guest',
+    categories: ['Coffee', 'Tea', 'Cold Drinks', 'Smoothies', 'Shakes', 'Pastries', 'Snacks', 'Desserts'] },
+  { id: 'bakery',      label: 'Bakery / Sweets',       emoji: '🧁', desc: 'Bakeries, sweet shops, confectionery', customerTerm: 'Customer',
+    categories: ['Breads', 'Cakes', 'Cookies', 'Pastries', 'Sweets', 'Chocolates', 'Savouries', 'Custom Orders'] },
+  { id: 'hardware',    label: 'Hardware / Building',   emoji: '🔨', desc: 'Hardware, tools, paint, building materials', customerTerm: 'Customer',
+    categories: ['Power Tools', 'Hand Tools', 'Building Materials', 'Paint', 'Fasteners', 'Plumbing', 'Electrical', 'Safety'] },
+  { id: 'auto',        label: 'Auto Parts / Workshop', emoji: '🚗', desc: 'Car & bike parts, oils, repair workshops', customerTerm: 'Customer',
+    categories: ['Engine Parts', 'Oils & Lubricants', 'Tyres', 'Batteries', 'Filters', 'Lights', 'Brakes', 'Labour / Service'] },
+  { id: 'stationery',  label: 'Books / Stationery',    emoji: '📚', desc: 'Bookstores, stationery, printing', customerTerm: 'Customer',
+    categories: ['Books', 'Notebooks', 'Pens & Pencils', 'Paper', 'Art Supplies', 'School Supplies', 'Office Supplies', 'Printing'] },
+  { id: 'cosmetics',   label: 'Cosmetics / Beauty',    emoji: '💄', desc: 'Cosmetics, skincare, fragrance', customerTerm: 'Customer',
+    categories: ['Skincare', 'Makeup', 'Hair Care', 'Fragrance', 'Nail Care', 'Bath & Body', 'Tools', 'Gift Sets'] },
+  { id: 'salon',       label: 'Salon / Spa',           emoji: '💇', desc: 'Salons, barbers, beauty services, spa', customerTerm: 'Client',
+    categories: ['Haircut', 'Hair Color', 'Facial', 'Massage', 'Waxing', 'Manicure', 'Pedicure', 'Products'] },
+  { id: 'footwear',    label: 'Footwear',              emoji: '👟', desc: 'Shoe stores', customerTerm: 'Customer',
+    categories: ['Formal', 'Casual', 'Sports', 'Sandals', 'Kids', 'Socks', 'Care Products', 'Accessories'] },
+  { id: 'jewelry',     label: 'Jewelry',               emoji: '💍', desc: 'Jewelry, gold, silver, gems', customerTerm: 'Customer',
+    categories: ['Gold', 'Silver', 'Diamond', 'Rings', 'Necklaces', 'Bracelets', 'Earrings', 'Repairs'] },
+  { id: 'toys',        label: 'Toys & Gifts',          emoji: '🧸', desc: 'Toy stores, gift shops', customerTerm: 'Customer',
+    categories: ['Toys', 'Games', 'Puzzles', 'Dolls', 'Outdoor', 'Educational', 'Gift Items', 'Party Supplies'] },
+  { id: 'furniture',   label: 'Furniture / Home',      emoji: '🛋️', desc: 'Furniture, home decor, kitchenware', customerTerm: 'Customer',
+    categories: ['Living Room', 'Bedroom', 'Office', 'Kitchen', 'Decor', 'Lighting', 'Storage', 'Outdoor'] },
+  { id: 'pet',         label: 'Pet Store',             emoji: '🐾', desc: 'Pet food, supplies, grooming', customerTerm: 'Customer',
+    categories: ['Dog Food', 'Cat Food', 'Bird & Fish', 'Toys', 'Grooming', 'Health', 'Accessories', 'Services'] },
+  { id: 'other',       label: 'Other / Custom',        emoji: '🏪', desc: 'Any other shop - set up your own categories', customerTerm: 'Customer',
+    categories: ['General', 'Products', 'Services', 'Miscellaneous'] },
 ];
+
+// Country presets set sensible defaults; everything stays editable in Settings later.
+const COUNTRIES = [
+  { name: 'Pakistan',             currency: 'PKR', tax: 'GST',       id1: 'NTN',        id2: 'STRN' },
+  { name: 'India',                currency: 'INR', tax: 'GST',       id1: 'GSTIN',      id2: 'PAN' },
+  { name: 'Bangladesh',           currency: 'BDT', tax: 'VAT',       id1: 'BIN',        id2: 'TIN' },
+  { name: 'Sri Lanka',            currency: 'LKR', tax: 'VAT',       id1: 'VAT No.',    id2: 'TIN' },
+  { name: 'United Arab Emirates', currency: 'AED', tax: 'VAT',       id1: 'TRN',        id2: 'Trade Licence' },
+  { name: 'Saudi Arabia',         currency: 'SAR', tax: 'VAT',       id1: 'VAT No.',    id2: 'CR No.' },
+  { name: 'Qatar',                currency: 'QAR', tax: 'Tax',       id1: 'Tax ID',     id2: 'CR No.' },
+  { name: 'Oman',                 currency: 'OMR', tax: 'VAT',       id1: 'VAT No.',    id2: 'CR No.' },
+  { name: 'Kuwait',               currency: 'KWD', tax: 'Tax',       id1: 'Tax ID',     id2: 'CR No.' },
+  { name: 'Bahrain',              currency: 'BHD', tax: 'VAT',       id1: 'VAT No.',    id2: 'CR No.' },
+  { name: 'United Kingdom',       currency: 'GBP', tax: 'VAT',       id1: 'VAT No.',    id2: 'Company No.' },
+  { name: 'United States',        currency: 'USD', tax: 'Sales Tax', id1: 'EIN',        id2: 'State Tax ID' },
+  { name: 'Canada',               currency: 'CAD', tax: 'GST/HST',   id1: 'BN',         id2: 'PST No.' },
+  { name: 'Australia',            currency: 'AUD', tax: 'GST',       id1: 'ABN',        id2: 'ACN' },
+  { name: 'European Union',       currency: 'EUR', tax: 'VAT',       id1: 'VAT No.',    id2: 'Company No.' },
+  { name: 'Turkey',               currency: 'TRY', tax: 'KDV',       id1: 'Tax No.',    id2: 'Trade Reg. No.' },
+  { name: 'Egypt',                currency: 'EGP', tax: 'VAT',       id1: 'Tax ID',     id2: 'CR No.' },
+  { name: 'Nigeria',              currency: 'NGN', tax: 'VAT',       id1: 'TIN',        id2: 'RC No.' },
+  { name: 'Kenya',                currency: 'KES', tax: 'VAT',       id1: 'KRA PIN',    id2: 'Reg. No.' },
+  { name: 'South Africa',         currency: 'ZAR', tax: 'VAT',       id1: 'VAT No.',    id2: 'Reg. No.' },
+  { name: 'Malaysia',             currency: 'MYR', tax: 'SST',       id1: 'SST No.',    id2: 'SSM No.' },
+  { name: 'Indonesia',            currency: 'IDR', tax: 'PPN',       id1: 'NPWP',       id2: 'NIB' },
+  { name: 'Philippines',          currency: 'PHP', tax: 'VAT',       id1: 'TIN',        id2: 'DTI/SEC No.' },
+  { name: 'Singapore',            currency: 'SGD', tax: 'GST',       id1: 'GST Reg. No.', id2: 'UEN' },
+  { name: 'Other',                currency: 'USD', tax: 'Tax',       id1: 'Tax ID',     id2: 'Reg. No.' },
+];
+const CURRENCY_CODES = [...new Set(COUNTRIES.map(c => c.currency).concat(['THB', 'CNY', 'JPY', 'KRW', 'BRL', 'MXN', 'NZD', 'NPR']))].sort();
 
 const STEPS = [
   { label: 'Business', icon: Building2 },
@@ -60,7 +101,12 @@ export default function SetupWizard({ onComplete }) {
   const [phone,     setPhone]     = useState('');
   const [ntn,       setNtn]       = useState('');
   const [strn,      setStrn]      = useState('');
-  const [province,  setProvince]  = useState('Punjab');
+  const [region,    setRegion]    = useState('');
+  const [country,   setCountry]   = useState('Pakistan');
+  const [currencyCode, setCurrencyCode] = useState('PKR');
+  const [taxLabel,  setTaxLabel]  = useState('GST');
+  const [taxIdLabel, setTaxIdLabel] = useState('NTN');
+  const [taxId2Label, setTaxId2Label] = useState('STRN');
   const [receiptFooter, setReceiptFooter] = useState('Thank you for your business!');
 
   // Step 2 — Admin Account
@@ -75,9 +121,20 @@ export default function SetupWizard({ onComplete }) {
   const [customCat, setCustomCat] = useState('');
   const [extraCats, setExtraCats] = useState([]);
 
-  // Step 4 — Tax Rates (Pakistan Standard: 16% cash, 5% card)
-  const [cashTax, setCashTax] = useState(16);
-  const [cardTax, setCardTax] = useState(5);
+  // Step 4 — Tax Rates (0 until the owner sets their own)
+  const [cashTax, setCashTax] = useState(0);
+  const [cardTax, setCardTax] = useState(0);
+
+  const applyCountry = (name) => {
+    setCountry(name);
+    const preset = COUNTRIES.find(c => c.name === name);
+    if (preset) {
+      setCurrencyCode(preset.currency);
+      setTaxLabel(preset.tax);
+      setTaxIdLabel(preset.id1);
+      setTaxId2Label(preset.id2);
+    }
+  };
 
   // Step 5 — License Key
   const [licenseKey, setLicenseKey] = useState('');
@@ -190,7 +247,13 @@ export default function SetupWizard({ onComplete }) {
         phone:     phone.trim(),
         ntn:       ntn.trim(),
         strn:      strn.trim(),
-        province,
+        region: region.trim(),
+        country,
+        currencyCode,
+        taxLabel: taxLabel.trim() || 'Tax',
+        taxIdLabel: taxIdLabel.trim() || 'Tax ID',
+        taxId2Label: taxId2Label.trim() || 'Reg. No.',
+        invoicePrefix: 'INV-',
         adminName: adminName.trim(),
         adminPin,
         categories:   allCats,
@@ -260,9 +323,9 @@ export default function SetupWizard({ onComplete }) {
           <div className="absolute bottom-40 right-10 w-60 h-60 bg-purple-500 rounded-full blur-[100px]" />
         </div>
         <div className="z-10 text-center max-w-md">
-          <BatposWordmark size="xl" variant="stacked" className="mb-10 justify-center" />
-          <p className="text-slate-400 text-base mb-2">Your all-in-one offline point-of-sale system.</p>
-          <p className="text-slate-500 text-sm mb-10">Works for any business — retail, restaurant, pharmacy, salon, and more.</p>
+          <BatsosWordmark size="xl" variant="stacked" className="mb-10 justify-center" />
+          <p className="text-slate-400 text-base mb-2">The all-in-one shop operating system.</p>
+          <p className="text-slate-500 text-sm mb-10">Sales, stock, customers, suppliers, staff and reports - for any kind of shop, anywhere.</p>
           <button onClick={() => setStep(0)}
             className="px-10 py-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-bold text-base flex items-center gap-3 mx-auto transition-all shadow-lg shadow-indigo-600/30">
             Get Started <ChevronRight className="w-5 h-5" />
@@ -313,7 +376,7 @@ export default function SetupWizard({ onComplete }) {
             <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300 pt-4">
               <div>
                 <h2 className="text-2xl font-bold text-white mb-1">What type of business are you?</h2>
-                <p className="text-slate-400 text-sm">BATPOS will adapt to your business — categories, terminology, and features.</p>
+                <p className="text-slate-400 text-sm">BATSOS adapts to your business - categories, product options and terminology.</p>
               </div>
 
               <div className="grid grid-cols-2 md:grid-cols-3 gap-3 max-h-96 overflow-y-auto pr-2">
@@ -390,38 +453,39 @@ export default function SetupWizard({ onComplete }) {
                   <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">Store Name *</label>
                   <input type="text" value={storeName} onChange={e => setStoreName(e.target.value)}
                     onKeyDown={e => e.key === 'Enter' && document.getElementById('wz-address')?.focus()}
-                    placeholder="e.g. BAT Clothing" className={inp} autoFocus />
+                    placeholder="e.g. City Mart" className={inp} autoFocus />
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">Address</label>
                   <input id="wz-address" type="text" value={address} onChange={e => setAddress(e.target.value)}
                     onKeyDown={e => e.key === 'Enter' && document.getElementById('wz-phone')?.focus()}
-                    placeholder="Shop #5, Main Bazaar, Lahore" className={inp} />
+                    placeholder="Shop address" className={inp} />
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">Phone</label>
                     <input id="wz-phone" type="text" value={phone} onChange={e => setPhone(e.target.value)}
-                      placeholder="0300-0000000" className={inp} />
+                      placeholder="Shop phone number" className={inp} />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">Province</label>
-                    <select value={province} onChange={e => setProvince(e.target.value)} className={inp}>
-                      <option>Punjab</option><option>Sindh</option><option>KPK</option>
-                      <option>Balochistan</option><option>ICT</option>
+                    <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">Country</label>
+                    <select value={country} onChange={e => applyCountry(e.target.value)} className={inp}>
+                      {COUNTRIES.map(c => <option key={c.name} value={c.name}>{c.name}</option>)}
                     </select>
                   </div>
                 </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">City / State / Region</label>
+                  <input type="text" value={region} onChange={e => setRegion(e.target.value)} placeholder="Optional" className={inp} />
+                </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">NTN (Optional)</label>
-                    <input type="text" value={ntn} onChange={e => setNtn(e.target.value)}
-                      placeholder="National Tax Number" className={inp} />
+                    <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">{taxIdLabel || 'Tax ID'} (Optional)</label>
+                    <input type="text" value={ntn} onChange={e => setNtn(e.target.value)} className={inp} />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">STRN (Optional)</label>
-                    <input type="text" value={strn} onChange={e => setStrn(e.target.value)}
-                      placeholder="Sales Tax Registration Number" className={inp} />
+                    <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">{taxId2Label || 'Reg. No.'} (Optional)</label>
+                    <input type="text" value={strn} onChange={e => setStrn(e.target.value)} className={inp} />
                   </div>
                 </div>
                 <div>
@@ -439,12 +503,12 @@ export default function SetupWizard({ onComplete }) {
             <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
               <div>
                 <h2 className="text-2xl font-bold text-white mb-1">Admin Account</h2>
-                <p className="text-slate-400 text-sm">This will be the primary admin login for BATPOS.</p>
+                <p className="text-slate-400 text-sm">This will be the owner / admin login for BATSOS. You can add staff logins later from the Staff page.</p>
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">Your Name *</label>
                 <input type="text" value={adminName} onChange={e => setAdminName(e.target.value)}
-                  placeholder="e.g. Talha" className={inp} autoFocus />
+                  placeholder="Your name" className={inp} autoFocus />
               </div>
               <div className="bg-slate-900 border border-slate-700 rounded-2xl p-6">
                 <div className="mb-2 flex items-center gap-2 justify-center">
@@ -517,40 +581,52 @@ export default function SetupWizard({ onComplete }) {
           {step === 4 && (
             <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
               <div>
-                <h2 className="text-2xl font-bold text-white mb-1">Tax Rates</h2>
-                <p className="text-slate-400 text-sm">Set the GST/tax rates applied to sales by payment method.</p>
+                <h2 className="text-2xl font-bold text-white mb-1">Currency & Tax</h2>
+                <p className="text-slate-400 text-sm">Prefilled for {country}. Leave tax at 0 if you don't charge tax.</p>
               </div>
               <div className="space-y-4">
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">Currency</label>
+                    <select value={currencyCode} onChange={e => setCurrencyCode(e.target.value)} className={inp}>
+                      {CURRENCY_CODES.map(c => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">Tax name</label>
+                    <input type="text" value={taxLabel} onChange={e => setTaxLabel(e.target.value)} placeholder="GST / VAT / Sales Tax" className={inp} />
+                  </div>
+                </div>
                 {/* Cash tax - custom input only */}
                 <div className="bg-slate-800/60 border border-slate-700 rounded-2xl p-5">
-                  <label className="block text-xs font-bold text-slate-400 mb-3 uppercase tracking-widest">Cash Sales Tax (%)</label>
+                  <label className="block text-xs font-bold text-slate-400 mb-3 uppercase tracking-widest">{taxLabel || 'Tax'} on Cash Sales (%)</label>
                   <p className="text-xs text-slate-500 mb-3">Applied when customer pays in cash</p>
                   <input
                     type="number"
                     value={cashTax}
-                    onChange={(e) => setCashTax(Math.max(0, Math.min(30, parseInt(e.target.value) || 0)))}
+                    onChange={(e) => setCashTax(Math.max(0, Math.min(100, parseFloat(e.target.value) || 0)))}
                     min="0"
-                    max="30"
+                    max="100"
                     className="w-full bg-slate-900 border border-slate-700 rounded-lg py-2 px-3 text-slate-200 text-center font-bold text-lg focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
                   />
                 </div>
 
                 {/* Card tax - custom input only */}
                 <div className="bg-slate-800/60 border border-slate-700 rounded-2xl p-5">
-                  <label className="block text-xs font-bold text-slate-400 mb-3 uppercase tracking-widest">Card Sales Tax (%)</label>
+                  <label className="block text-xs font-bold text-slate-400 mb-3 uppercase tracking-widest">{taxLabel || 'Tax'} on Card Sales (%)</label>
                   <p className="text-xs text-slate-500 mb-3">Applied when customer pays by card</p>
                   <input
                     type="number"
                     value={cardTax}
-                    onChange={(e) => setCardTax(Math.max(0, Math.min(30, parseInt(e.target.value) || 0)))}
+                    onChange={(e) => setCardTax(Math.max(0, Math.min(100, parseFloat(e.target.value) || 0)))}
                     min="0"
-                    max="30"
+                    max="100"
                     className="w-full bg-slate-900 border border-slate-700 rounded-lg py-2 px-3 text-slate-200 text-center font-bold text-lg focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
                   />
                 </div>
 
                 <div className="bg-slate-900/60 border border-slate-700/50 rounded-xl p-4 text-xs text-slate-500 leading-relaxed">
-                  <strong>Pakistan Standard:</strong> GST-registered businesses typically use 16% for cash and 5% for card. You can customize these rates now and change them anytime in Settings.
+                  Rates are applied to the whole bill at checkout, based on how the customer pays. You can change currency, tax name and rates anytime in Settings.
                 </div>
               </div>
             </div>
@@ -561,7 +637,7 @@ export default function SetupWizard({ onComplete }) {
             <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
               <div>
                 <h2 className="text-2xl font-bold text-white mb-2">License Key (Required)</h2>
-                <p className="text-slate-400 text-sm">Enter your BATPOS license key to activate your system. This is required to use BATPOS.</p>
+                <p className="text-slate-400 text-sm">Enter your BATSOS license key to activate this computer. Each key works on one computer.</p>
               </div>
 
               <div className="space-y-4">
@@ -571,7 +647,7 @@ export default function SetupWizard({ onComplete }) {
                     <div>
                       <p className="text-sm font-bold text-red-300 mb-1">License Key Required</p>
                       <p className="text-xs text-red-200 leading-relaxed">
-                        Your system will not work without a valid BATPOS license key. This enables cloud backup, data protection, and all features. Contact support at <span className="font-mono font-bold">+92 3218459116</span> to purchase or activate your license.
+                        BATSOS will not work without a valid license key. It unlocks all features. Contact support at <span className="font-mono font-bold">+92 3218459116</span> to purchase or activate your license.
                       </p>
                     </div>
                   </div>
@@ -608,7 +684,9 @@ export default function SetupWizard({ onComplete }) {
                           // License validated. Main process has it in memory for Settings to read via IPC.
                         } else {
                           setLicenseValidated(false);
-                          setLicenseError(result?.message || 'Invalid license key. Please check and try again. Contact +92 3218459116 for support.');
+                          setLicenseError(result?.isDeviceMismatch
+                            ? 'This key is already activated on another computer. Contact +92 3218459116 to transfer it.'
+                            : (result?.message || 'Invalid license key. Please check and try again. Contact +92 3218459116 for support.'));
                         }
                       } catch (err) {
                         setValidatingLicense(false);
@@ -645,7 +723,7 @@ export default function SetupWizard({ onComplete }) {
 
                 <div className="bg-slate-900/60 border border-slate-700/50 rounded-xl p-4">
                   <p className="text-xs text-slate-400 leading-relaxed">
-                    <strong>Getting your license key:</strong> Contact BATPOS support at <span className="font-mono font-bold">+92 3218459116</span> to purchase or activate your license. They will provide your key within minutes.
+                    <strong>Getting your license key:</strong> Contact BATSOS support at <span className="font-mono font-bold">+92 3218459116</span> to purchase or activate your license. They will provide your key within minutes.
                   </p>
                 </div>
               </div>

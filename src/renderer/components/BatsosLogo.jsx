@@ -1,10 +1,10 @@
 import React from 'react';
 
 /**
- * Stylised BATPOS logo mark — a geometric "B" inside a rounded square.
+ * Stylised BATSOS logo mark — a geometric "B" inside a rounded square.
  * Use size prop to control dimensions (width = height = size).
  */
-export function BatposLogoMark({ size = 40, className = '' }) {
+export function BatsosLogoMark({ size = 40, className = '' }) {
   return (
     <svg
       width={size}
@@ -47,10 +47,10 @@ export function BatposLogoMark({ size = 40, className = '' }) {
 }
 
 /**
- * Full BATPOS wordmark — logo mark + "BATPOS" text.
+ * Full BATSOS wordmark - logo mark + "BATSOS" text.
  * variant: 'horizontal' | 'stacked'
  */
-export function BatposWordmark({ size = 'md', variant = 'horizontal', className = '' }) {
+export function BatsosWordmark({ size = 'md', variant = 'horizontal', className = '' }) {
   const sizes = {
     sm:  { mark: 28, title: 'text-sm',  sub: 'text-[9px]'  },
     md:  { mark: 36, title: 'text-lg',  sub: 'text-[10px]' },
@@ -62,10 +62,10 @@ export function BatposWordmark({ size = 'md', variant = 'horizontal', className 
   if (variant === 'stacked') {
     return (
       <div className={`flex flex-col items-center gap-3 ${className}`}>
-        <BatposLogoMark size={s.mark * 1.5} />
+        <BatsosLogoMark size={s.mark * 1.5} />
         <div className="text-center">
-          <span className={`block font-black text-white tracking-widest uppercase ${s.title}`}>BATPOS</span>
-          <span className={`block text-indigo-400 font-bold uppercase tracking-[0.2em] ${s.sub}`}>Retail POS System</span>
+          <span className={`block font-black text-white tracking-widest uppercase ${s.title}`}>BATSOS</span>
+          <span className={`block text-indigo-400 font-bold uppercase tracking-[0.2em] ${s.sub}`}>Shop Operating System</span>
         </div>
       </div>
     );
@@ -73,10 +73,10 @@ export function BatposWordmark({ size = 'md', variant = 'horizontal', className 
 
   return (
     <div className={`flex items-center gap-3 ${className}`}>
-      <BatposLogoMark size={s.mark} />
+      <BatsosLogoMark size={s.mark} />
       <div>
-        <span className={`block font-black text-white tracking-widest uppercase leading-tight ${s.title}`}>BATPOS</span>
-        <span className={`block text-indigo-400 font-bold uppercase tracking-[0.18em] ${s.sub}`}>Retail System</span>
+        <span className={`block font-black text-white tracking-widest uppercase leading-tight ${s.title}`}>BATSOS</span>
+        <span className={`block text-indigo-400 font-bold uppercase tracking-[0.18em] ${s.sub}`}>Shop Operating System</span>
       </div>
     </div>
   );

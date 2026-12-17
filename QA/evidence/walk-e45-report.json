@@ -1,0 +1,27 @@
+{
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) batpos-v2/3.0.0 Chrome/156.0.8078.157 Electron/45.8.1 Safari/537.36",
+  "setup": {
+    "success": true
+  },
+  "activate": {
+    "active": true,
+    "status": "active"
+  },
+  "product": true,
+  "cashier": true,
+  "#/": "E E45 Walk Shop BATSOS Register Reports Inventory Ledger Staff Settings Night DARK MODE Owner ADMIN Log Out Products Return Open Shift Scan (F2) All Walk Soap 10 in stock Add Rs 120 Current Order HOLD",
+  "addedToCart": true,
+  "taxFieldEditableForAdmin": true,
+  "#/inventory": "E E45 Walk Shop BATSOS Register Reports Inventory Ledger Staff Settings Night DARK MODE Owner ADMIN Log Out Inventory Products, stock levels and stock movements",
+  "#/reports": "E E45 Walk Shop BATSOS Register Reports Inventory Ledger Staff Settings Night DARK MODE Owner ADMIN Log Out REPORTS 📊 Analytics 🧾 Sales History 📦 Top Product",
+  "#/ledger": "E E45 Walk Shop BATSOS Register Reports Inventory Ledger Staff Settings Night DARK MODE Owner ADMIN Log Out Ledger & Finance Complete financial management — cus",
+  "#/staff": "E E45 Walk Shop BATSOS Register Reports Inventory Ledger Staff Settings Night DARK MODE Owner ADMIN Log Out Staff Team members, app logins, attendance, leaves a",
+  "#/settings": "⚠ Something went wrong Cannot read properties of undefined (reading 'filter') Try Again",
+  "taxFieldReadOnlyForCashier": true,
+  "logs": [
+    "EXCEPTION: TypeError: Cannot read properties of undefined (reading 'filter')\n    at PlanBilling (http://localhost:5173/src/renderer/components/billing/PlanBilling.jsx:469:27)\n    at renderWithHooks (http://localhost:5173/node_modules/.vite/deps/chunk-NUMECXU6.js?v=a6cf0ae2:11548:26)\n    at updateFunctionCompon",
+    "EXCEPTION: TypeError: Cannot read properties of undefined (reading 'filter')\n    at PlanBilling (http://localhost:5173/src/renderer/components/billing/PlanBilling.jsx:469:27)\n    at renderWithHooks (http://localhost:5173/node_modules/.vite/deps/chunk-NUMECXU6.js?v=a6cf0ae2:11548:26)\n    at updateFunctionCompon",
+    "error: The above error occurred in the <PlanBilling> component:\n\n    at PlanBilling (http://localhost:5173/src/renderer/components/billing/PlanBilling.jsx:380:39)\n    at div\n    at div\n    at div\n    at Settings (http://localhost:5173/src/renderer/pages/Settings.jsx:88:36)\n    at RequireAccess (http",
+    "error: [ErrorBoundary] Caught render error: TypeError: Cannot read properties of undefined (reading 'filter')\n    at PlanBilling (http://localhost:5173/src/renderer/components/billing/PlanBilling.jsx:469:27)\n    at renderWithHooks (http://localhost:5173/node_modules/.vite/deps/chunk-NUMECXU6.js?v=a6"
+  ]
+}

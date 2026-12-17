@@ -2,6 +2,44 @@ const { ipcMain, dialog, app } = require('electron');
 const { getDb } = require('../database');
 const fs = require('fs');
 const path = require('path');
+const { applyStockChange, round3 } = require('../stock');
+const { nextInvoiceNumber, getOpenShiftId, getUserRole, checkSaleAllowed, priceSale } = require('../sales-helpers');
+const { roleHas } = require('../permissions');
+
+// Inserts line items (already priced by priceSale) and deducts stock with an audit movement per line.
+function insertSaleItems(db, saleId, invoiceNumber, lines, userId, taxRate) {
+  const insertItem = db.prepare(`
+    INSERT INTO sale_items
+    (sale_id, product_id, variant_id, product_name, variant_desc, quantity, unit_price, cost_price, tax_rate, line_total)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const costOf = db.prepare('SELECT cost_price FROM variants WHERE id = ?');
+  for (const line of lines) {
+    insertItem.run(
+      saleId,
+      line.product_id,
+      line.variant_id,
+      line.product_name,
+      line.variant_desc,
+      line.quantity,
+      line.price,
+      costOf.get(line.variant_id)?.cost_price ?? 0,
+      taxRate,
+      line.line_total
+    );
+    applyStockChange(db, { variantId: line.variant_id, delta: -line.quantity, reason: 'sale', reference: invoiceNumber, userId, clampAtZero: true });
+  }
+}
+
+const isAmount = (n) => Number.isInteger(n) && n > 0 && n <= 1e13;
+
+// The renderer computes the same total; a mismatch means its cart is stale or was altered.
+function checkClientTotal(priced, clientTotal) {
+  if (clientTotal != null && Math.round(Number(clientTotal)) !== priced.total) {
+    return 'The cart total is out of date. Remove the items and add them again.';
+  }
+  return null;
+}
 
 function registerPosHandlers(ipcHandlers = {}) {
   // Helper to register handler in both ipcMain and ipcHandlers dict
@@ -17,6 +55,7 @@ function registerPosHandlers(ipcHandlers = {}) {
       const stmt = db.prepare(`
         SELECT
           p.id as product_id, p.name as product_name, p.sku as product_sku, p.tax_rate, p.category, p.variant_schema,
+          p.unit, p.allow_decimal, p.reorder_level,
           v.id as variant_id, v.size, v.color, v.barcode, v.cost_price, v.sale_price, v.stock_qty
         FROM products p
         JOIN variants v ON p.id = v.product_id
@@ -39,6 +78,9 @@ function registerPosHandlers(ipcHandlers = {}) {
             sku: row.product_sku,
             category: row.category,
             tax_rate: row.tax_rate,
+            unit: row.unit || 'pcs',
+            allow_decimal: !!row.allow_decimal,
+            reorder_level: row.reorder_level ?? 5,
             variant_schema: variantSchema,
             variants: []
           };
@@ -53,7 +95,7 @@ function registerPosHandlers(ipcHandlers = {}) {
           barcode: row.barcode,
           cost_price: row.cost_price,
           price: row.sale_price,
-          stock: row.stock_qty
+          stock: round3(row.stock_qty)
         });
       });
 
@@ -63,61 +105,59 @@ function registerPosHandlers(ipcHandlers = {}) {
     }
   });
 
-  registerHandler('pos:submitSale', (event, { cart, subtotal, taxAmount, taxRate, discount, total, paymentMethod, amountTendered, changeGiven, cashierId, customerId }) => {
+  registerHandler('pos:submitSale', (event, { cart, taxRate, discount, total: clientTotal, paymentMethod, amountTendered, cashierId, customerId } = {}) => {
     const db = getDb();
 
-    // Validate required fields
-    if (!cart || cart.length === 0) {
-      return { success: false, error: 'Cart is empty.' };
-    }
     if (!['cash', 'card', 'khata'].includes(paymentMethod)) {
       return { success: false, error: `Invalid payment method: ${paymentMethod}` };
     }
-
-    // Ensure fbr_sequence row exists (guard for first-run edge cases)
-    const seqRow = db.prepare('SELECT id FROM fbr_sequence WHERE id = 1').get();
-    if (!seqRow) {
-      db.prepare('INSERT INTO fbr_sequence (id, last_number) VALUES (1, 0)').run();
+    if (paymentMethod === 'khata' && !(customerId && db.prepare('SELECT 1 FROM customers WHERE id = ?').get(customerId))) {
+      return { success: false, error: 'Select a customer for credit sales.' };
     }
 
-    // Resolve cashier: must be a real user in the DB
-    let resolvedCashierId = cashierId;
-    if (!resolvedCashierId) {
-      const fallback = db.prepare('SELECT id FROM users WHERE active = 1 ORDER BY id ASC LIMIT 1').get();
-      resolvedCashierId = fallback ? fallback.id : 1;
+    const priced = priceSale(db, cart, { discount, taxRate });
+    if (priced.error) return { success: false, error: priced.error };
+    const stale = checkClientTotal(priced, clientTotal);
+    if (stale) return { success: false, error: stale };
+    const total = priced.total;
+
+    let tendered = total;
+    if (paymentMethod === 'cash' && amountTendered != null) {
+      tendered = Math.round(Number(amountTendered));
+      if (!Number.isFinite(tendered) || tendered < total) return { success: false, error: 'Cash received is less than the total.' };
     }
+
+    const resolvedCashierId = cashierId;
+    const blocked = checkSaleAllowed(db, { cashierId: resolvedCashierId, discount: priced.discount, usesCredit: paymentMethod === 'khata', taxRate: priced.taxRate, byCard: paymentMethod === 'card' });
+    if (blocked) return { success: false, error: blocked };
 
     const submitTransaction = db.transaction(() => {
-      // 1. Increment FBR sequence and get invoice number
-      db.prepare('UPDATE fbr_sequence SET last_number = last_number + 1 WHERE id = 1').run();
-      const seqNum = db.prepare('SELECT last_number FROM fbr_sequence WHERE id = 1').get().last_number;
-      const invoiceNumber = `FBR-${String(seqNum).padStart(6, '0')}`;
+      const invoiceNumber = nextInvoiceNumber(db);
+      const shiftId = getOpenShiftId(db, resolvedCashierId);
 
-      // 2. Insert the Sale record
       const saleResult = db.prepare(`
-        INSERT INTO sales 
-        (invoice_number, cashier_id, customer_id, subtotal, tax_amount, tax_rate, discount, total, payment_method, amount_tendered, change_given, status)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed')
+        INSERT INTO sales
+        (invoice_number, cashier_id, customer_id, subtotal, tax_amount, tax_rate, discount, total, payment_method, amount_tendered, change_given, status, shift_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?)
       `).run(
         invoiceNumber,
         resolvedCashierId,
         customerId || null,
-        subtotal        || 0,
-        taxAmount       || 0,
-        taxRate         ?? 17,
-        discount        || 0,
+        priced.subtotal,
+        priced.taxAmount,
+        priced.taxRate,
+        priced.discount,
         total,
         paymentMethod,
-        amountTendered ?? total,
-        changeGiven    ?? 0
+        tendered,
+        tendered - total,
+        shiftId
       );
 
-      // 2b. Add to Customer Balance if Khata
       if (paymentMethod === 'khata' && customerId) {
         db.prepare('UPDATE customers SET balance = balance + ? WHERE id = ?').run(total, customerId);
       }
 
-      // 2c. Record actual cash flow for cash/card sales
       if (paymentMethod === 'cash') {
         db.prepare("INSERT INTO cash_flow_entries (type, amount, source, notes) VALUES ('incoming', ?, 'Cash Sale', ?)").run(total, invoiceNumber);
       } else if (paymentMethod === 'card') {
@@ -125,32 +165,7 @@ function registerPosHandlers(ipcHandlers = {}) {
       }
 
       const saleId = saleResult.lastInsertRowid;
-
-      // 3. Insert each line item and deduct stock
-      const insertItem  = db.prepare(`
-        INSERT INTO sale_items 
-        (sale_id, product_id, variant_id, product_name, variant_desc, quantity, unit_price, cost_price, tax_rate, line_total)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `);
-      const updateStock = db.prepare(
-        'UPDATE variants SET stock_qty = CASE WHEN stock_qty >= ? THEN stock_qty - ? ELSE 0 END WHERE id = ?'
-      );
-
-      for (const item of cart) {
-        insertItem.run(
-          saleId,
-          item.product_id,
-          item.variant_id,
-          item.product_name,
-          item.variant_desc || '',
-          item.quantity,
-          item.price,
-          item.cost_price  || 0,
-          item.tax_rate    ?? 17,
-          item.price * item.quantity
-        );
-        updateStock.run(item.quantity, item.quantity, item.variant_id);
-      }
+      insertSaleItems(db, saleId, invoiceNumber, priced.lines, resolvedCashierId, priced.taxRate);
 
       return { saleId, invoiceNumber };
     });
@@ -158,18 +173,11 @@ function registerPosHandlers(ipcHandlers = {}) {
     try {
       const result = submitTransaction();
 
-      // Log SALE activity
       try {
         const storeName = db.prepare('SELECT name FROM store_settings LIMIT 1').get()?.name || 'Unknown';
         db.prepare(
           'INSERT INTO activity_logs (licenseKey, storeName, action, timestamp, details) VALUES (?, ?, ?, ?, ?)'
-        ).run(
-          'local',
-          storeName,
-          'SALE',
-          new Date().toISOString(),
-          JSON.stringify({ invoiceNumber: result.invoiceNumber, total, paymentMethod })
-        );
+        ).run('local', storeName, 'SALE', new Date().toISOString(), JSON.stringify({ invoiceNumber: result.invoiceNumber, total, paymentMethod }));
       } catch (logErr) {
       }
 
@@ -276,65 +284,85 @@ function registerPosHandlers(ipcHandlers = {}) {
   // Inventory Management
   // ─────────────────────────────────────────────
 
-  registerHandler('pos:saveProduct', async (_, { product, variants }) => {
+  registerHandler('pos:saveProduct', async (_, { product, variants, userId }) => {
     const db = getDb();
+    if (!product?.name || !String(product.name).trim()) return { success: false, error: 'Product name is required.' };
+    if (!Array.isArray(variants) || variants.length === 0) return { success: false, error: 'Add at least one item row.' };
+
+    const DECIMAL_UNITS = ['kg', 'g', 'l', 'ml', 'm', 'cm', 'ft'];
+    const unit = String(product.unit || 'pcs').trim() || 'pcs';
+    const allowDecimal = product.allow_decimal != null ? (product.allow_decimal ? 1 : 0) : (DECIMAL_UNITS.includes(unit.toLowerCase()) ? 1 : 0);
+    const reorderLevel = Number.isFinite(Number(product.reorder_level)) ? Math.max(0, Number(product.reorder_level)) : 5;
+    const sku = product.sku ? String(product.sku).trim() : null;
+
+    // Friendly duplicate checks (UNIQUE constraints would otherwise abort with a cryptic error)
+    if (sku) {
+      const dupSku = db.prepare('SELECT id, name FROM products WHERE sku = ? AND id != ?').get(sku, product.id || 0);
+      if (dupSku) return { success: false, error: `SKU "${sku}" is already used by "${dupSku.name}".` };
+    }
+    const seenBarcodes = new Set();
+    for (const v of variants) {
+      const bc = v.barcode ? String(v.barcode).trim() : '';
+      if (!bc) continue;
+      if (seenBarcodes.has(bc)) return { success: false, error: `Barcode "${bc}" is used twice in this product.` };
+      seenBarcodes.add(bc);
+      const dup = db.prepare('SELECT v.id, p.name FROM variants v JOIN products p ON p.id = v.product_id WHERE v.barcode = ? AND v.id != ?').get(bc, v.id || 0);
+      if (dup) return { success: false, error: `Barcode "${bc}" is already used by "${dup.name}".` };
+    }
+
     const saveTransaction = db.transaction(() => {
       let productId = product.id;
-
-      // 1. Save/Update Product
-      const variantSchema = product.variant_schema ? JSON.stringify(product.variant_schema) : JSON.stringify({ dimensions: ['color', 'size'], hasVariants: true });
+      const variantSchema = JSON.stringify(product.variant_schema || { dimensions: [], hasVariants: false });
 
       if (productId) {
         db.prepare(`
           UPDATE products
-          SET name = ?, name_urdu = ?, sku = ?, category = ?, tax_rate = ?, variant_schema = ?
+          SET name = ?, name_urdu = ?, sku = ?, category = ?, variant_schema = ?, unit = ?, allow_decimal = ?, reorder_level = ?
           WHERE id = ?
-        `).run(product.name, product.name_urdu || '', product.sku, product.category, product.tax_rate, variantSchema, productId);
+        `).run(product.name.trim(), product.name_urdu || '', sku, product.category || '', variantSchema, unit, allowDecimal, reorderLevel, productId);
       } else {
         const result = db.prepare(`
-          INSERT INTO products (name, name_urdu, sku, category, tax_rate, variant_schema, active)
-          VALUES (?, ?, ?, ?, ?, ?, 1)
-        `).run(product.name, product.name_urdu || '', product.sku, product.category, product.tax_rate, variantSchema);
+          INSERT INTO products (name, name_urdu, sku, category, tax_rate, variant_schema, unit, allow_decimal, reorder_level, active)
+          VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, 1)
+        `).run(product.name.trim(), product.name_urdu || '', sku, product.category || '', variantSchema, unit, allowDecimal, reorderLevel);
         productId = result.lastInsertRowid;
       }
 
-      // 2. Manage Variants
-      // Use "Sync" strategy instead of "Delete All" to avoid Foreign Key errors
-      const existingVariants = db.prepare('SELECT id FROM variants WHERE product_id = ?').all(productId);
-      const existingIds = existingVariants.map(v => v.id);
-      const incomingIds = variants.map(v => v.id).filter(id => id);
-
-      // A. Delete variants that are no longer in the list (only if they are NOT referenced in sales)
+      // Sync variants: delete removed ones that have no sales history
+      const existingIds = db.prepare('SELECT id FROM variants WHERE product_id = ?').all(productId).map(v => v.id);
+      const incomingIds = variants.map(v => v.id).filter(Boolean);
       for (const oldId of existingIds) {
-        if (!incomingIds.includes(oldId)) {
-          // Check if this variant has sales. If yes, we can't delete it (Foreign Key)
-          const usage = db.prepare('SELECT COUNT(*) as count FROM sale_items WHERE variant_id = ?').get(oldId);
-          if (usage.count === 0) {
-            db.prepare('DELETE FROM variants WHERE id = ?').run(oldId);
-          } else {
-            // Variant has sales: we shouldn't delete it, maybe mark it as inactive? 
-            // For now, we'll keep it but it won't be updated by the form.
-          }
+        if (incomingIds.includes(oldId)) continue;
+        const used = db.prepare('SELECT COUNT(*) as c FROM sale_items WHERE variant_id = ?').get(oldId).c;
+        if (used === 0) {
+          db.prepare('DELETE FROM stock_movements WHERE variant_id = ?').run(oldId);
+          db.prepare('DELETE FROM variants WHERE id = ?').run(oldId);
         }
       }
 
-      // B. Insert or Update variants
       const insertVariant = db.prepare(`
         INSERT INTO variants (product_id, size, color, barcode, cost_price, sale_price, stock_qty)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, 0)
       `);
-      
       const updateVariant = db.prepare(`
-        UPDATE variants 
-        SET size = ?, color = ?, barcode = ?, cost_price = ?, sale_price = ?, stock_qty = ?
-        WHERE id = ?
+        UPDATE variants SET size = ?, color = ?, barcode = ?, cost_price = ?, sale_price = ? WHERE id = ?
       `);
 
       for (const v of variants) {
+        const barcode = v.barcode ? String(v.barcode).trim() : null;
+        const cost = Math.max(0, Math.round(Number(v.cost_price) || 0));
+        const price = Math.max(0, Math.round(Number(v.sale_price) || 0));
+        const desired = round3(v.stock_qty);
+
         if (v.id) {
-          updateVariant.run(v.size, v.color, v.barcode, v.cost_price || 0, v.sale_price, v.stock_qty || 0, v.id);
+          updateVariant.run(v.size || 'Default', v.color || 'Default', barcode, cost, price, v.id);
+          // Apply only what the user changed, so sales made while the form was open are kept.
+          const original = v.original_stock != null ? round3(v.original_stock) : round3(db.prepare('SELECT stock_qty FROM variants WHERE id = ?').get(v.id)?.stock_qty);
+          const delta = round3(desired - original);
+          if (delta !== 0) applyStockChange(db, { variantId: v.id, delta, reason: 'edit', reference: 'Product edit', userId, clampAtZero: true });
         } else {
-          insertVariant.run(productId, v.size, v.color, v.barcode, v.cost_price || 0, v.sale_price, v.stock_qty || 0);
+          const res = insertVariant.run(productId, v.size || 'Default', v.color || 'Default', barcode, cost, price);
+          if (desired > 0) applyStockChange(db, { variantId: res.lastInsertRowid, delta: desired, reason: 'opening', reference: 'Opening stock', userId });
         }
       }
 
@@ -344,6 +372,47 @@ function registerPosHandlers(ipcHandlers = {}) {
     try {
       const result = saveTransaction();
       return { success: true, data: result };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
+
+  registerHandler('pos:adjustStock', (_, { variantId, delta, mode, quantity, reason, notes, userId }) => {
+    const db = getDb();
+    const role = getUserRole(db, userId);
+    if (!role || !roleHas(db, role, 'adjust_stock')) return { success: false, error: 'You are not allowed to adjust stock.' };
+    const variant = db.prepare('SELECT stock_qty FROM variants WHERE id = ?').get(variantId);
+    if (!variant) return { success: false, error: 'Item not found.' };
+
+    // mode 'set' = physical count (set to quantity), otherwise add/remove delta
+    const change = mode === 'set' ? round3(Number(quantity) - round3(variant.stock_qty)) : round3(delta);
+    if (!Number.isFinite(change) || change === 0) return { success: false, error: 'Nothing to change.' };
+    if (round3(variant.stock_qty) + change < 0) return { success: false, error: 'Stock cannot go below zero.' };
+
+    try {
+      const balance = db.transaction(() =>
+        applyStockChange(db, { variantId, delta: change, reason: 'adjustment', reference: reason || 'Adjustment', notes: notes || null, userId })
+      )();
+      return { success: true, data: { balance } };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
+
+  registerHandler('pos:getStockHistory', (_, { productId, variantId, limit = 200 } = {}) => {
+    const db = getDb();
+    try {
+      const where = variantId ? 'sm.variant_id = ?' : 'sm.product_id = ?';
+      const rows = db.prepare(`
+        SELECT sm.*, v.size, v.color, u.name AS user_name
+        FROM stock_movements sm
+        LEFT JOIN variants v ON v.id = sm.variant_id
+        LEFT JOIN users u ON u.id = sm.user_id
+        WHERE ${where}
+        ORDER BY sm.id DESC
+        LIMIT ?
+      `).all(variantId || productId, limit);
+      return { success: true, data: rows };
     } catch (e) {
       return { success: false, error: e.message };
     }
@@ -363,60 +432,6 @@ function registerPosHandlers(ipcHandlers = {}) {
   // ─────────────────────────────────────────────
   // Ledger: Customer, Supplier, Cashflow, Installments
   // ─────────────────────────────────────────────
-
-  registerHandler('pos:createLedgerTransaction', (event, payload) => {
-    const db = getDb();
-    const { customerId, supplierId, saleId, paymentId, type, reference, amount, details, cashierId } = payload;
-
-    const tx = db.transaction(() => {
-      // 1. Insert ledger transaction
-      const res = db.prepare(`INSERT INTO ledger_transactions (customer_id, supplier_id, sale_id, payment_id, type, reference, amount, balance_after, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(customerId || null, supplierId || null, saleId || null, paymentId || null, type, reference || null, amount, null, details || null);
-
-      const ledgerId = res.lastInsertRowid;
-
-      // 2. Update customer/supplier balance depending on type
-      if (customerId) {
-        // credit_sale increases customer balance, payment decreases it
-        if (type === 'credit_sale' || type === 'supplier_charge') {
-          db.prepare('UPDATE customers SET balance = balance + ? WHERE id = ?').run(amount, customerId);
-        } else if (type === 'partial_payment' || type === 'full_payment' || type === 'advance_deposit' || type === 'installment_payment') {
-          db.prepare('UPDATE customers SET balance = balance - ? WHERE id = ?').run(amount, customerId);
-        } else if (type === 'refund' || type === 'return' || type === 'adjustment') {
-          db.prepare('UPDATE customers SET balance = balance - ? WHERE id = ?').run(amount, customerId);
-        }
-        const bal = db.prepare('SELECT balance FROM customers WHERE id = ?').get(customerId).balance;
-        db.prepare('UPDATE ledger_transactions SET balance_after = ? WHERE id = ?').run(bal, ledgerId);
-      }
-
-      if (supplierId) {
-        // supplier purchases increase supplier balance, payments decrease
-        if (type === 'supplier_purchase') {
-          db.prepare('UPDATE suppliers SET balance = balance + ? WHERE id = ?').run(amount, supplierId);
-        } else if (type === 'supplier_payment') {
-          db.prepare('UPDATE suppliers SET balance = CASE WHEN balance >= ? THEN balance - ? ELSE 0 END WHERE id = ?').run(amount, amount, supplierId);
-        }
-      }
-
-      // 3. Insert a payment row for payment-type transactions to keep unified payments table
-      if (type === 'partial_payment' || type === 'full_payment' || type === 'advance_deposit' || type === 'supplier_payment' || type === 'installment_payment') {
-        db.prepare('INSERT INTO payments (customer_id, supplier_id, amount, method, cashier_id, notes) VALUES (?, ?, ?, ?, ?, ?)')
-          .run(customerId || null, supplierId || null, amount, payload.method || 'cash', cashierId || null, details || null);
-      }
-
-      // 4. Audit log
-      db.prepare('INSERT INTO audit_logs (user_id, action, context) VALUES (?, ?, ?)').run(cashierId || null, 'ledger:created', JSON.stringify({ ledgerId, type, amount, reference }));
-
-      return { ledgerId };
-    });
-
-    try {
-      const result = tx();
-      return { success: true, data: result };
-    } catch (e) {
-      return { success: false, error: e.message };
-    }
-  });
 
   registerHandler('pos:getCustomerSummary', (event, customerId) => {
     const db = getDb();
@@ -440,10 +455,10 @@ function registerPosHandlers(ipcHandlers = {}) {
       const totalReceivables = db.prepare('SELECT IFNULL(SUM(balance),0) as total FROM customers WHERE balance > 0').get().total;
       const totalPayables = db.prepare('SELECT IFNULL(SUM(balance),0) as total FROM suppliers WHERE balance > 0').get().total;
       // Cash/card register sales today + khata payments received today
-      const salesInToday = db.prepare("SELECT IFNULL(SUM(total),0) as total FROM sales WHERE payment_method IN ('cash','card') AND status='completed' AND DATE(created_at)=DATE('now')").get().total;
-      const paymentsInToday = db.prepare("SELECT IFNULL(SUM(amount),0) as total FROM khata_transactions WHERE DATE(created_at)=DATE('now')").get().total;
+      const salesInToday = db.prepare("SELECT IFNULL(SUM(total),0) as total FROM sales WHERE payment_method IN ('cash','card') AND status='completed' AND DATE(created_at, 'localtime')=DATE('now', 'localtime')").get().total;
+      const paymentsInToday = db.prepare("SELECT IFNULL(SUM(amount),0) as total FROM khata_transactions WHERE DATE(created_at, 'localtime')=DATE('now', 'localtime')").get().total;
       const cashInToday = salesInToday + paymentsInToday;
-      const cashOutToday = db.prepare("SELECT IFNULL(SUM(amount),0) as total FROM cash_flow_entries WHERE type='outgoing' AND DATE(created_at)=DATE('now')").get().total;
+      const cashOutToday = db.prepare("SELECT IFNULL(SUM(amount),0) as total FROM cash_flow_entries WHERE type='outgoing' AND DATE(created_at, 'localtime')=DATE('now', 'localtime')").get().total;
       return { success: true, data: { totalReceivables, totalPayables, cashInToday, cashOutToday } };
     } catch (e) {
       return { success: false, error: e.message };
@@ -553,9 +568,9 @@ function registerPosHandlers(ipcHandlers = {}) {
       if (!customer) return { success: false, error: 'Customer not found' };
 
       const startDate = start || '2000-01-01';
-      const endDate = end || new Date().toISOString().split('T')[0];
-      const sales = db.prepare('SELECT invoice_number as reference, total as amount, created_at, "sale" as type FROM sales WHERE customer_id = ? AND status != \'voided\' AND DATE(created_at) BETWEEN ? AND ?').all(customerId, startDate, endDate);
-      const payments = db.prepare('SELECT id as reference, amount, created_at, "payment" as type FROM khata_transactions WHERE customer_id = ? AND DATE(created_at) BETWEEN ? AND ?').all(customerId, startDate, endDate);
+      const endDate = end || db.prepare("SELECT DATE('now', 'localtime') AS d").get().d;
+      const sales = db.prepare(`SELECT invoice_number AS reference, total AS amount, created_at, 'sale' AS type FROM sales WHERE customer_id = ? AND status != 'voided' AND DATE(created_at, 'localtime') BETWEEN ? AND ?`).all(customerId, startDate, endDate);
+      const payments = db.prepare(`SELECT id AS reference, amount, created_at, 'payment' AS type FROM khata_transactions WHERE customer_id = ? AND DATE(created_at, 'localtime') BETWEEN ? AND ?`).all(customerId, startDate, endDate);
 
       const transactions = [...sales, ...payments].sort((a,b) => new Date(a.created_at) - new Date(b.created_at));
 
@@ -615,24 +630,33 @@ function registerPosHandlers(ipcHandlers = {}) {
   registerHandler('pos:getInventoryValue', () => {
     const db = getDb();
     try {
-      const result = db.prepare(`
+      const r = db.prepare(`
         SELECT
-          COALESCE(SUM(CAST(cost_price AS INTEGER) * stock_qty), 0) as totalValuePaisa,
-          COUNT(DISTINCT product_id) as totalProducts,
-          COALESCE(SUM(stock_qty), 0) as totalItems
-        FROM variants
-        WHERE cost_price > 0 AND stock_qty > 0
+          COALESCE(SUM(CASE WHEN v.stock_qty > 0 THEN v.cost_price * v.stock_qty END), 0) AS costValue,
+          COALESCE(SUM(CASE WHEN v.stock_qty > 0 THEN v.sale_price * v.stock_qty END), 0) AS retailValue,
+          COALESCE(SUM(CASE WHEN v.stock_qty > 0 THEN v.stock_qty END), 0)                 AS totalItems,
+          COUNT(DISTINCT p.id)                                                             AS totalProducts,
+          COUNT(v.id)                                                                      AS totalVariants,
+          COUNT(CASE WHEN v.stock_qty > 0 AND v.cost_price <= 0 THEN 1 END)                AS missingCost
+        FROM variants v
+        JOIN products p ON p.id = v.product_id
+        WHERE p.active = 1
       `).get();
 
-      const totalValueRupees = result.totalValuePaisa / 100;
-
+      const costValue = Math.round(r.costValue);
+      const retailValue = Math.round(r.retailValue);
       return {
         success: true,
         data: {
-          totalValue: result.totalValuePaisa,
-          totalProducts: result.totalProducts,
-          totalItems: result.totalItems,
-          totalValueRupees: totalValueRupees.toFixed(2)
+          totalValue: costValue,
+          costValue,
+          retailValue,
+          potentialProfit: retailValue - costValue,
+          totalItems: round3(r.totalItems),
+          totalProducts: r.totalProducts,
+          totalVariants: r.totalVariants,
+          missingCost: r.missingCost,
+          totalValueRupees: (costValue / 100).toFixed(2),
         }
       };
     } catch (e) {
@@ -674,8 +698,24 @@ function registerPosHandlers(ipcHandlers = {}) {
     }
   });
 
-  registerHandler('pos:recordBulkPurchase', (_, { supplierId, items, totalAmount, notes, cashierId, paymentType, paidAmount, paymentMethod }) => {
+  registerHandler('pos:recordBulkPurchase', (_, { supplierId, items, notes, cashierId, paymentType, paidAmount } = {}) => {
     const db = getDb();
+    if (!db.prepare('SELECT 1 FROM suppliers WHERE id = ?').get(supplierId)) return { success: false, error: 'Select a supplier.' };
+    if (!Array.isArray(items) || items.length === 0) return { success: false, error: 'Add at least one item.' };
+    if (!['spot', 'partial', 'full'].includes(paymentType)) return { success: false, error: 'Choose how this purchase is paid.' };
+    const findVariant = db.prepare('SELECT 1 FROM variants WHERE id = ?');
+    let totalAmount = 0;
+    for (const item of items) {
+      const qty = round3(item?.quantity);
+      const cost = Number(item?.costPrice);
+      if (!findVariant.get(item?.variantId)) return { success: false, error: 'An item in this purchase no longer exists.' };
+      if (!(qty > 0)) return { success: false, error: 'Every item needs a quantity above zero.' };
+      if (!Number.isInteger(cost) || cost < 0) return { success: false, error: 'Every item needs a valid cost price.' };
+      totalAmount += Math.round(qty * cost);
+    }
+    if (paymentType === 'partial' && !(Number.isInteger(paidAmount) && paidAmount >= 0 && paidAmount <= totalAmount)) {
+      return { success: false, error: 'Amount paid now must be between zero and the purchase total.' };
+    }
     const tx = db.transaction(() => {
       // Determine actual amounts based on payment type
       // 'spot': paid full amount now → net balance increase = 0
@@ -692,10 +732,19 @@ function registerPosHandlers(ipcHandlers = {}) {
         'INSERT INTO purchases (supplier_id, total_amount, notes, cashier_id, payment_status) VALUES (?, ?, ?, ?, ?)'
       ).run(supplierId, totalAmount, notes || null, cashierId || null, payStatus).lastInsertRowid;
 
-      // 2. Update stock and cost_price for each variant
+      // 2. Update stock (audited) and weighted-average cost for each variant
       for (const item of items) {
-        db.prepare('UPDATE variants SET stock_qty = stock_qty + ?, cost_price = ? WHERE id = ?')
-          .run(item.quantity, item.costPrice, item.variantId);
+        const qty = round3(item.quantity);
+        if (!(qty > 0)) continue;
+        const v = db.prepare('SELECT stock_qty, cost_price FROM variants WHERE id = ?').get(item.variantId);
+        if (!v) continue;
+        const onHand = Math.max(0, round3(v.stock_qty));
+        const newCost = Math.round(Number(item.costPrice) || 0);
+        const avgCost = onHand > 0 && v.cost_price > 0
+          ? Math.round((onHand * v.cost_price + qty * newCost) / (onHand + qty))
+          : newCost;
+        db.prepare('UPDATE variants SET cost_price = ? WHERE id = ?').run(avgCost, item.variantId);
+        applyStockChange(db, { variantId: item.variantId, delta: qty, reason: 'purchase', reference: `Purchase #${purchaseId}`, userId: cashierId });
       }
 
       // 3. Record purchase transaction
@@ -761,8 +810,13 @@ function registerPosHandlers(ipcHandlers = {}) {
   });
 
   // Record a payment made to a supplier (creates actual cash outflow)
-  registerHandler('pos:recordSupplierPayment', (_, { supplierId, amount, paymentMethod, notes, cashierId }) => {
+  registerHandler('pos:recordSupplierPayment', (_, { supplierId, amount, paymentMethod, notes, details, cashierId } = {}) => {
     const db = getDb();
+    notes = notes || details;
+    if (!isAmount(amount)) return { success: false, error: 'Enter an amount greater than zero.' };
+    const supplier = db.prepare('SELECT balance FROM suppliers WHERE id = ?').get(supplierId);
+    if (!supplier) return { success: false, error: 'Supplier not found.' };
+    if (amount > supplier.balance) return { success: false, error: 'Payment is more than the amount owed to this supplier.' };
 
     try {
       const tx = db.transaction(() => {
@@ -840,7 +894,7 @@ function registerPosHandlers(ipcHandlers = {}) {
         SELECT
           s.id,
           s.name,
-          s.phone,
+          s.contact AS phone,
           COALESCE(s.balance, 0) as balance,
           0 as purchase_count,
           NULL as last_purchase
@@ -858,82 +912,64 @@ function registerPosHandlers(ipcHandlers = {}) {
   // Record a partial payment sale (payment split between cash/card/credit)
   registerHandler('pos:recordPartialSale', (_, {
     cart, cashAmount, cardAmount, creditAmount, customerId,
-    taxRate, discount, subtotal, totalAmount, cashierId
-  }) => {
+    taxRate, discount, totalAmount, cashierId
+  } = {}) => {
     const db = getDb();
+    const amounts = [cashAmount, cardAmount, creditAmount].map(a => Number(a || 0));
+    if (amounts.some(a => !Number.isInteger(a) || a < 0)) return { success: false, error: 'Payment amounts must be whole, non-negative amounts.' };
+    [cashAmount, cardAmount, creditAmount] = amounts;
+
+    const priced = priceSale(db, cart, { discount, taxRate });
+    if (priced.error) return { success: false, error: priced.error };
+    const stale = checkClientTotal(priced, totalAmount);
+    if (stale) return { success: false, error: stale };
+    if (cashAmount + cardAmount + creditAmount !== priced.total) {
+      return { success: false, error: 'Cash, card and credit must add up to the total.' };
+    }
+    if (creditAmount > 0 && !(customerId && db.prepare('SELECT 1 FROM customers WHERE id = ?').get(customerId))) {
+      return { success: false, error: 'Select a customer for the credit portion.' };
+    }
+
+    const blocked = checkSaleAllowed(db, { cashierId, discount: priced.discount, usesCredit: creditAmount > 0, split: true, taxRate: priced.taxRate });
+    if (blocked) return { success: false, error: blocked };
 
     try {
       const tx = db.transaction(() => {
-        // Generate FBR invoice number
-        const seqRow = db.prepare('SELECT id FROM fbr_sequence WHERE id = 1').get();
-        if (!seqRow) db.prepare('INSERT INTO fbr_sequence (id, last_number) VALUES (1, 0)').run();
-        db.prepare('UPDATE fbr_sequence SET last_number = last_number + 1 WHERE id = 1').run();
-        const seqNum = db.prepare('SELECT last_number FROM fbr_sequence WHERE id = 1').get().last_number;
-        const invoiceNum = `FBR-${String(seqNum).padStart(6, '0')}`;
+        const invoiceNum = nextInvoiceNumber(db);
+        const shiftId = getOpenShiftId(db, cashierId);
+        const { subtotal, taxAmount, taxRate: rate, discount: disc, total: finalTotal } = priced;
 
-        // Calculate tax amount
-        const taxAmount = Math.round((subtotal - discount) * (taxRate / 100));
-        const finalTotal = subtotal + taxAmount - discount;
-
-        // Determine payment_method (must satisfy CHECK constraint)
-        // 'cash' if only cash, 'card' if only card, 'khata' if only credit, else 'cash' (mixed falls to cash)
+        // payment_method must satisfy the CHECK constraint; mixed payments are recorded as 'cash'
         let paymentMethod = 'cash';
-        if (cardAmount > 0 && cashAmount === 0 && (!creditAmount || creditAmount === 0)) paymentMethod = 'card';
+        if (cardAmount > 0 && cashAmount === 0 && creditAmount === 0) paymentMethod = 'card';
         else if (creditAmount > 0 && cashAmount === 0 && cardAmount === 0) paymentMethod = 'khata';
 
-        // 1. Create sale record
-        const saleStmt = db.prepare(`
+        // subtotal is stored pre-discount, same as pos:submitSale (reports subtract discount separately)
+        const result = db.prepare(`
           INSERT INTO sales (
             invoice_number, cashier_id, customer_id,
             subtotal, tax_amount, tax_rate, discount,
-            total, payment_method, status, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
-        `);
-
-        const result = saleStmt.run(
+            total, payment_method, amount_tendered, change_given, status, shift_id, notes
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'completed', ?, ?)
+        `).run(
           invoiceNum, cashierId, customerId || null,
-          subtotal - discount, taxAmount, taxRate, discount,
-          finalTotal, paymentMethod, 'completed'
+          subtotal, taxAmount, rate, disc,
+          finalTotal, paymentMethod, cashAmount + cardAmount, shiftId,
+          `Split payment - cash ${cashAmount}, card ${cardAmount}, credit ${creditAmount}`
         );
 
         const saleId = result.lastInsertRowid;
+        insertSaleItems(db, saleId, invoiceNum, priced.lines, cashierId, rate);
 
-        // 2. Add sale items (must include product_id — NOT NULL constraint)
-        const itemStmt = db.prepare(`
-          INSERT INTO sale_items (sale_id, product_id, variant_id, product_name, quantity, unit_price, line_total)
-          VALUES (?, ?, ?, ?, ?, ?, ?)
-        `);
-
-        for (const item of cart) {
-          itemStmt.run(
-            saleId, item.product_id, item.variant_id, item.product_name,
-            item.quantity, item.price, item.price * item.quantity
-          );
-        }
-
-        // 3. Update inventory (guard against negative stock)
-        const updateStockStmt = db.prepare('UPDATE variants SET stock_qty = CASE WHEN stock_qty >= ? THEN stock_qty - ? ELSE 0 END WHERE id = ?');
-        for (const item of cart) {
-          updateStockStmt.run(item.quantity, item.quantity, item.variant_id);
-        }
-
-        // 4. Record cash flow entries for actual cash received (store invoiceNum in notes for dedup guard)
         const cashFlowStmt = db.prepare(`
           INSERT INTO cash_flow_entries (type, amount, source, notes, created_at)
-          VALUES (?, ?, ?, ?, datetime('now'))
+          VALUES ('incoming', ?, ?, ?, datetime('now'))
         `);
+        if (cashAmount > 0) cashFlowStmt.run(cashAmount, 'Cash Sale', invoiceNum);
+        if (cardAmount > 0) cashFlowStmt.run(cardAmount, 'Card Sale', invoiceNum);
 
-        if (cashAmount > 0) {
-          cashFlowStmt.run('incoming', cashAmount, 'Cash Sale', invoiceNum);
-        }
-        if (cardAmount > 0) {
-          cashFlowStmt.run('incoming', cardAmount, 'Card Sale', invoiceNum);
-        }
-
-        // 5. If credit portion exists, update customer balance
         if (creditAmount > 0 && customerId) {
-          const updateCustomerStmt = db.prepare('UPDATE customers SET balance = balance + ? WHERE id = ?');
-          updateCustomerStmt.run(creditAmount, customerId);
+          db.prepare('UPDATE customers SET balance = balance + ? WHERE id = ?').run(creditAmount, customerId);
         }
 
         return { saleId, invoiceNumber: invoiceNum };
@@ -950,17 +986,19 @@ function registerPosHandlers(ipcHandlers = {}) {
   // CRITICAL MISSING HANDLERS
 
   // Record expense
-  registerHandler('pos:recordExpense', (_, { amount, source, notes, cashierId }) => {
+  registerHandler('pos:recordExpense', (_, { amount, source, notes, cashierId } = {}) => {
     const db = getDb();
+    if (!isAmount(amount)) return { success: false, error: 'Enter an amount greater than zero.' };
     try {
-      db.prepare("INSERT INTO cash_flow_entries (type, amount, source, notes, created_at) VALUES ('outgoing', ?, ?, ?, datetime('now'))")
-        .run(amount, source || 'General', notes || '');
-      db.prepare('INSERT INTO audit_logs (user_id, action, context) VALUES (?, ?, ?)')
-        .run(cashierId || null, 'expense:recorded', JSON.stringify({ amount, source }));
-      return true;  // HTTP bridge wraps this as { success: true, data: true }
+      db.transaction(() => {
+        db.prepare("INSERT INTO cash_flow_entries (type, amount, source, notes, created_at) VALUES ('outgoing', ?, ?, ?, datetime('now'))")
+          .run(amount, String(source || 'General').slice(0, 100), String(notes || '').slice(0, 500));
+        db.prepare('INSERT INTO audit_logs (user_id, action, context) VALUES (?, ?, ?)')
+          .run(cashierId || null, 'expense:recorded', JSON.stringify({ amount, source }));
+      })();
+      return { success: true };
     } catch (e) {
-      console.error('[POS] Error recording expense:', e);
-      throw new Error(e.message);
+      return { success: false, error: e.message };
     }
   });
 
@@ -968,21 +1006,19 @@ function registerPosHandlers(ipcHandlers = {}) {
   registerHandler('pos:getCashFlowEntries', (_, { start, end } = {}) => {
     const db = getDb();
     try {
-      let query = `SELECT id, type, amount, source, notes, created_at FROM cash_flow_entries WHERE type = 'outgoing' AND source NOT IN ('Supplier Purchase', 'Void Reversal')`;
+      let query = `SELECT id, type, amount, source, notes, created_at FROM cash_flow_entries WHERE type = 'outgoing' AND source NOT IN ('Supplier Purchase', 'Void Reversal', 'Cash Refund', 'Card Refund')`;
       const params = [];
 
       if (start && end) {
-        query += ` AND DATE(created_at) BETWEEN DATE(?) AND DATE(?)`;
+        query += ` AND DATE(created_at, 'localtime') BETWEEN DATE(?) AND DATE(?)`;
         params.push(start, end);
       }
 
       query += ` ORDER BY created_at DESC`;
 
-      const entries = db.prepare(query).all(...params);
-      return entries || [];  // HTTP bridge wraps this as { success: true, data: [...] }
+      return { success: true, data: db.prepare(query).all(...params) };
     } catch (e) {
-      console.error('[POS] Error fetching cash flow entries:', e);
-      throw new Error(e.message);
+      return { success: false, error: e.message };
     }
   });
 
@@ -991,22 +1027,23 @@ function registerPosHandlers(ipcHandlers = {}) {
     const db = getDb();
     try {
       let incomingQuery = `SELECT COALESCE(SUM(amount), 0) as total FROM cash_flow_entries WHERE type = 'incoming'`;
-      let outgoingQuery = `SELECT COALESCE(SUM(amount), 0) as total FROM cash_flow_entries WHERE type = 'outgoing' AND source NOT IN ('Supplier Purchase', 'Void Reversal')`;
+      let outgoingQuery = `SELECT COALESCE(SUM(amount), 0) as total FROM cash_flow_entries WHERE type = 'outgoing' AND source NOT IN ('Supplier Purchase', 'Void Reversal', 'Cash Refund', 'Card Refund')`;
       const params = [];
 
       if (start && end) {
-        incomingQuery += ` AND DATE(created_at) BETWEEN DATE(?) AND DATE(?)`;
-        outgoingQuery += ` AND DATE(created_at) BETWEEN DATE(?) AND DATE(?)`;
+        incomingQuery += ` AND DATE(created_at, 'localtime') BETWEEN DATE(?) AND DATE(?)`;
+        outgoingQuery += ` AND DATE(created_at, 'localtime') BETWEEN DATE(?) AND DATE(?)`;
         params.push(start, end);
       }
 
-      const incoming = db.prepare(incomingQuery).get(...params).total || 0;
+      let reversalQuery = `SELECT COALESCE(SUM(amount), 0) as total FROM cash_flow_entries WHERE type = 'outgoing' AND source IN ('Void Reversal', 'Cash Refund', 'Card Refund')`;
+      if (start && end) reversalQuery += ` AND DATE(created_at, 'localtime') BETWEEN DATE(?) AND DATE(?)`;
+      const incoming = (db.prepare(incomingQuery).get(...params).total || 0) - (db.prepare(reversalQuery).get(...params).total || 0);
       const outgoing = db.prepare(outgoingQuery).get(...params).total || 0;
 
-      return { incoming, outgoing };  // HTTP bridge wraps this as { success: true, data: {...} }
+      return { success: true, data: { incoming, outgoing } };
     } catch (e) {
-      console.error('[POS] Error fetching cash flow summary:', e);
-      throw new Error(e.message);
+      return { success: false, error: e.message };
     }
   });
 
@@ -1022,11 +1059,11 @@ function registerPosHandlers(ipcHandlers = {}) {
 
       // Cash in = gross incoming minus void reversals (gives net actual cash received)
       let cashInQuery = `SELECT COALESCE(SUM(amount), 0) as total FROM cash_flow_entries WHERE type = 'incoming'`;
-      let voidQuery = `SELECT COALESCE(SUM(amount), 0) as total FROM cash_flow_entries WHERE type = 'outgoing' AND source = 'Void Reversal'`;
+      let voidQuery = `SELECT COALESCE(SUM(amount), 0) as total FROM cash_flow_entries WHERE type = 'outgoing' AND source IN ('Void Reversal', 'Cash Refund', 'Card Refund')`;
       let cashInParams = [];
       if (start && end) {
-        cashInQuery += ` AND DATE(created_at) BETWEEN DATE(?) AND DATE(?)`;
-        voidQuery += ` AND DATE(created_at) BETWEEN DATE(?) AND DATE(?)`;
+        cashInQuery += ` AND DATE(created_at, 'localtime') BETWEEN DATE(?) AND DATE(?)`;
+        voidQuery += ` AND DATE(created_at, 'localtime') BETWEEN DATE(?) AND DATE(?)`;
         cashInParams = [start, end];
       }
       const grossCashIn = db.prepare(cashInQuery).get(...cashInParams).total || 0;
@@ -1034,10 +1071,10 @@ function registerPosHandlers(ipcHandlers = {}) {
       const cashIn = grossCashIn - voidReversals;
 
       // Cash out (only outgoing expenses, not supplier purchases or void reversals)
-      let cashOutQuery = `SELECT COALESCE(SUM(amount), 0) as total FROM cash_flow_entries WHERE type = 'outgoing' AND source NOT IN ('Supplier Purchase', 'Void Reversal')`;
+      let cashOutQuery = `SELECT COALESCE(SUM(amount), 0) as total FROM cash_flow_entries WHERE type = 'outgoing' AND source NOT IN ('Supplier Purchase', 'Void Reversal', 'Cash Refund', 'Card Refund')`;
       let cashOutParams = [];
       if (start && end) {
-        cashOutQuery += ` AND DATE(created_at) BETWEEN DATE(?) AND DATE(?)`;
+        cashOutQuery += ` AND DATE(created_at, 'localtime') BETWEEN DATE(?) AND DATE(?)`;
         cashOutParams = [start, end];
       }
       const cashOut = db.prepare(cashOutQuery).get(...cashOutParams).total || 0;
@@ -1045,17 +1082,9 @@ function registerPosHandlers(ipcHandlers = {}) {
       const netCashFlow = cashIn - cashOut;
       const netReceivables = totalReceivables - totalPayables;
 
-      return {
-        totalReceivables,
-        totalPayables,
-        cashIn,
-        cashOut,
-        netCashFlow,
-        netReceivables
-      };  // HTTP bridge wraps this as { success: true, data: {...} }
+      return { success: true, data: { totalReceivables, totalPayables, cashIn, cashOut, netCashFlow, netReceivables } };
     } catch (e) {
-      console.error('[POS] Error in getLedgerOverviewFiltered:', e);
-      throw new Error(e.message);
+      return { success: false, error: e.message };
     }
   });
 
@@ -1065,13 +1094,13 @@ function registerPosHandlers(ipcHandlers = {}) {
     try {
       const { filePath, canceled } = await dialog.showSaveDialog({
         title: 'Export Product Catalog',
-        defaultPath: path.join(app.getPath('downloads'), 'batpos-catalog.json'),
-        filters: [{ name: 'BATPOS Catalog', extensions: ['json'] }],
+        defaultPath: path.join(app.getPath('downloads'), 'batsos-catalog.json'),
+        filters: [{ name: 'BATSOS Catalog', extensions: ['json'] }],
       });
       if (canceled || !filePath) return { success: false, canceled: true };
 
       const rows = db.prepare(`
-        SELECT p.id as pid, p.name, p.sku, p.category, p.tax_rate, p.variant_schema,
+        SELECT p.id as pid, p.name, p.sku, p.category, p.tax_rate, p.variant_schema, p.unit, p.allow_decimal, p.reorder_level,
                v.size, v.color, v.barcode, v.cost_price, v.sale_price, v.stock_qty
         FROM products p
         JOIN variants v ON p.id = v.product_id
@@ -1087,6 +1116,9 @@ function registerPosHandlers(ipcHandlers = {}) {
             sku: r.sku,
             category: r.category,
             tax_rate: r.tax_rate,
+            unit: r.unit || 'pcs',
+            allow_decimal: !!r.allow_decimal,
+            reorder_level: r.reorder_level ?? 5,
             variant_schema: r.variant_schema ? JSON.parse(r.variant_schema) : null,
             variants: [],
           });
@@ -1115,7 +1147,7 @@ function registerPosHandlers(ipcHandlers = {}) {
     try {
       const { filePaths, canceled } = await dialog.showOpenDialog({
         title: 'Import Product Catalog',
-        filters: [{ name: 'BATPOS Catalog', extensions: ['json'] }],
+        filters: [{ name: 'BATSOS Catalog', extensions: ['json'] }],
         properties: ['openFile'],
       });
       if (canceled || !filePaths.length) return { success: false, canceled: true };
@@ -1130,26 +1162,36 @@ function registerPosHandlers(ipcHandlers = {}) {
       let skipped = 0;
 
       const insertProduct = db.prepare(
-        'INSERT INTO products (name, sku, category, tax_rate, variant_schema, active) VALUES (?, ?, ?, ?, ?, 1)'
+        'INSERT INTO products (name, sku, category, tax_rate, variant_schema, unit, allow_decimal, reorder_level, active) VALUES (?, ?, ?, 0, ?, ?, ?, ?, 1)'
       );
       const insertVariant = db.prepare(
-        'INSERT INTO variants (product_id, size, color, barcode, cost_price, sale_price, stock_qty) VALUES (?, ?, ?, ?, ?, ?, ?)'
+        'INSERT INTO variants (product_id, size, color, barcode, cost_price, sale_price, stock_qty) VALUES (?, ?, ?, ?, ?, ?, 0)'
       );
       const findProduct = db.prepare('SELECT id FROM products WHERE name = ? AND category = ? AND active = 1 LIMIT 1');
+      const skuTaken = db.prepare('SELECT 1 FROM products WHERE sku = ?');
+      const barcodeTaken = db.prepare('SELECT 1 FROM variants WHERE barcode = ?');
 
       const doImport = db.transaction(() => {
         for (const p of catalog.products) {
+          if (!p || !p.name) { skipped++; continue; }
           const existing = findProduct.get(p.name, p.category || '');
           if (existing) { skipped++; continue; }
+          const sku = p.sku && !skuTaken.get(p.sku) ? p.sku : null;
           const { lastInsertRowid } = insertProduct.run(
             p.name,
-            p.sku || null,
+            sku,
             p.category || '',
-            p.tax_rate ?? 0,
             p.variant_schema ? JSON.stringify(p.variant_schema) : null,
+            p.unit || 'pcs',
+            p.allow_decimal ? 1 : 0,
+            p.reorder_level ?? 5,
           );
           for (const v of (p.variants || [])) {
-            insertVariant.run(lastInsertRowid, v.size || 'Default', v.color || 'Default', v.barcode || null, v.cost_price ?? 0, v.sale_price ?? 0, v.stock_qty ?? 0);
+            const barcode = v.barcode && !barcodeTaken.get(v.barcode) ? v.barcode : null;
+            const res = insertVariant.run(lastInsertRowid, v.size || 'Default', v.color || 'Default', barcode, v.cost_price ?? 0, v.sale_price ?? 0);
+            if (Number(v.stock_qty) > 0) {
+              applyStockChange(db, { variantId: res.lastInsertRowid, delta: Number(v.stock_qty), reason: 'import', reference: 'Catalog import' });
+            }
           }
           imported++;
         }

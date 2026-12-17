@@ -26,7 +26,7 @@ export default function CashierLockScreen() {
           <div className="px-6 py-8 space-y-6">
             <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-4">
               <p className="text-sm text-red-300 leading-relaxed">
-                The BATPOS system is currently unavailable. Your store owner needs to contact support to resolve the license issue.
+                BATSOS is currently unavailable. Your store owner needs to contact support to resolve the license issue.
               </p>
             </div>
 
@@ -43,7 +43,7 @@ export default function CashierLockScreen() {
 
             <div className="bg-slate-900/60 border border-slate-700/50 rounded-xl p-4">
               <p className="text-xs text-slate-400 leading-relaxed">
-                Please inform your store owner that BATPOS support can be reached at the number above to activate or resolve your license.
+                Please inform your store owner that BATSOS support can be reached at the number above to activate or resolve your license.
               </p>
             </div>
 
@@ -62,7 +62,7 @@ export default function CashierLockScreen() {
 
         {/* Footer */}
         <p className="text-center text-slate-600 text-xs mt-6">
-          BATPOS v2.0 &copy; 2026
+          BATSOS &copy; 2026
         </p>
       </div>
     </div>

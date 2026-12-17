@@ -46,7 +46,6 @@ export const createIpcBridge = () => {
     posCreateCustomer: (payload) => ipcInvoke('pos:createCustomer', payload),
     posReceiveKhataPayment: (payload) => ipcInvoke('pos:receiveKhataPayment', payload),
     posGetCustomerHistory: (id) => ipcInvoke('pos:getCustomerHistory', id),
-    posCreateLedgerTransaction: (payload) => ipcInvoke('pos:createLedgerTransaction', payload),
     posGetCustomerSummary: (id) => ipcInvoke('pos:getCustomerSummary', id),
     posGetLedgerOverview: (payload) => ipcInvoke('pos:getLedgerOverview', payload),
     posSetCreditLimit: (payload) => ipcInvoke('pos:setCreditLimit', payload),
@@ -78,6 +77,7 @@ export const createIpcBridge = () => {
 
     // Auth
     authLogin: (payload) => ipcInvoke('auth:login', payload),
+    authLogout: () => ipcInvoke('auth:logout'),
     authGetUsers: () => ipcInvoke('auth:get-users'),
     authCreateUser: (payload) => ipcInvoke('auth:create-user', payload),
     authUpdateUser: (payload) => ipcInvoke('auth:update-user', payload),
@@ -100,11 +100,45 @@ export const createIpcBridge = () => {
     cloudGetStatus: () => ipcInvoke('cloud:get-status'),
     cloudGetGracePeriod: () => ipcInvoke('cloud:get-grace-period'),
     cloudActivateLicense: (key) => ipcInvoke('cloud:activate-license', key),
-    cloudBackupNow: () => ipcInvoke('cloud:backup-now'),
-    cloudListBackups: () => ipcInvoke('cloud:list-backups'),
-    cloudRestore: (version) => ipcInvoke('cloud:restore', version),
+    backupStatus: () => ipcInvoke('backup:status'),
+    backupCreate: () => ipcInvoke('backup:create'),
+    backupDelete: (payload) => ipcInvoke('backup:delete', payload),
+    backupRestore: (payload) => ipcInvoke('backup:restore', payload),
+    backupOpenFolder: () => ipcInvoke('backup:open-folder'),
+    backupCloudList: () => ipcInvoke('backup:cloud-list'),
+    backupCloudDownload: (payload) => ipcInvoke('backup:cloud-download', payload),
     cloudGetLicenseInfo: () => ipcInvoke('cloud:get-license-info'),
     cloudGetLicenseStatus: () => ipcInvoke('cloud:get-license-status-simple'),
+
+    // BATSOS 3.0
+    posAdjustStock: (payload) => ipcInvoke('pos:adjustStock', payload),
+    posGetStockHistory: (payload) => ipcInvoke('pos:getStockHistory', payload),
+    saveRolePermissions: (payload) => ipcInvoke('settings:save-permissions', payload),
+    returnsFindSale: (payload) => ipcInvoke('returns:findSale', payload),
+    returnsCreate: (payload) => ipcInvoke('returns:create', payload),
+    returnsList: (payload) => ipcInvoke('returns:list', payload),
+    shiftGetCurrent: (payload) => ipcInvoke('shifts:getCurrent', payload),
+    shiftOpen: (payload) => ipcInvoke('shifts:open', payload),
+    shiftClose: (payload) => ipcInvoke('shifts:close', payload),
+    shiftSummary: (payload) => ipcInvoke('shifts:summary', payload),
+    shiftList: (payload) => ipcInvoke('shifts:list', payload),
+    staffList: (payload) => ipcInvoke('staff:list', payload),
+    staffSave: (payload) => ipcInvoke('staff:save', payload),
+    staffSetActive: (payload) => ipcInvoke('staff:setActive', payload),
+    staffSetAccess: (payload) => ipcInvoke('staff:setAccess', payload),
+    attendanceGetDay: (payload) => ipcInvoke('attendance:getDay', payload),
+    attendanceMark: (payload) => ipcInvoke('attendance:mark', payload),
+    attendanceMonth: (payload) => ipcInvoke('attendance:month', payload),
+    leavesList: (payload) => ipcInvoke('leaves:list', payload),
+    leavesSave: (payload) => ipcInvoke('leaves:save', payload),
+    leavesDecide: (payload) => ipcInvoke('leaves:decide', payload),
+    payrollGet: (payload) => ipcInvoke('payroll:get', payload),
+    payrollRecord: (payload) => ipcInvoke('payroll:record', payload),
+    staffPayments: (payload) => ipcInvoke('staff:payments', payload),
+    openExternal: (payload) => ipcInvoke('app:open-external', payload),
+    billingGet: () => ipcInvoke('billing:get'),
+    billingCreateInvoice: (payload) => ipcInvoke('billing:createInvoice', payload),
+    billingSubmitProof: (payload) => ipcInvoke('billing:submitProof', payload),
 
     // License helper functions for UI
     getLicenseKeyLastChars: async () => {
@@ -124,7 +158,7 @@ export const createIpcBridge = () => {
 
 async function ipcInvoke(channel, ...args) {
   try {
-    const response = await fetch('http://localhost:9173/api/ipc', {
+    const response = await fetch('http://127.0.0.1:9173/api/ipc', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ channel, args }),

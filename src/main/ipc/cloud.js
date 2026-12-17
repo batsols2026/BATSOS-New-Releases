@@ -4,9 +4,8 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 const http = require('http');
-const { createBackup, listBackups, deleteBackup, getBackupPath } = require('../backup');
 const config = require('../config-loader');
-const { getOrCreateDeviceId, getDeviceName } = require('../deviceId');
+const { getOrCreateDeviceId, getLegacyDeviceId, getDeviceName } = require('../deviceId');
 
 const ADMIN_PANEL_URL = config.licensing.adminPanelUrl;
 const GRACE_PERIOD_DAYS = 7;
@@ -26,6 +25,21 @@ let licenseStatus = {
 };
 let gracePeriodStatus = { inGracePeriod: false, daysRemaining: 0 };
 let db = null;
+// Last licence answer in this run (null until the first check finishes). The IPC guard
+// reads it, so a changed renderer cannot skip the suspension screen.
+let licenceVerdict = null;
+
+function recordVerdict(status) {
+  licenceVerdict = status || null;
+  return status;
+}
+
+// Same rule as App.jsx applyLicenseStatus: allowed when active, or when a cached licence
+// is in use because the server could not be reached.
+function isLicenceBlocking() {
+  if (!licenceVerdict) return false;
+  return !(licenceVerdict.active === true || licenceVerdict.needsVerification === true);
+}
 
 function getLicenseCachePath() {
   if (!LICENSE_CACHE_FILE) {
@@ -46,7 +60,6 @@ function getCachedLicense(forceRefresh = false) {
     if (fs.existsSync(cachePath)) {
       console.log('[CLOUD] ✅ Cache file EXISTS');
       const fileContent = fs.readFileSync(cachePath, 'utf8');
-      console.log('[CLOUD] Cache file content (first 200 chars):', fileContent.substring(0, 200));
 
       const data = JSON.parse(fileContent);
       console.log('[CLOUD] Parsed cache data:', {
@@ -87,7 +100,6 @@ function saveLicenseCache(licenseData) {
   try {
     const cachePath = getLicenseCachePath();
     console.log('[CLOUD] Saving license to cache:', cachePath);
-    console.log('[CLOUD] Cache data:', licenseData);
     fs.writeFileSync(cachePath, JSON.stringify(licenseData, null, 2), 'utf8');
     console.log('[CLOUD] ✅ License cached successfully');
   } catch (err) {
@@ -99,8 +111,11 @@ function validateLicenseOnline(key) {
   return new Promise((resolve) => {
     try {
       const deviceId = getOrCreateDeviceId();
+      const legacyDeviceId = getLegacyDeviceId();
       const deviceName = getDeviceName();
-      const payload = JSON.stringify({ key, deviceId, deviceName });
+      let appVersion = null;
+      try { appVersion = app.getVersion(); } catch (e) {}
+      const payload = JSON.stringify({ key, deviceId, legacyDeviceId, deviceName, appVersion });
       const url = new URL(`${ADMIN_PANEL_URL}/api/licenses/validate`);
 
       const options = {
@@ -120,7 +135,6 @@ function validateLicenseOnline(key) {
       console.log('[CLOUD] Making HTTP request...');
       const req = httpModule.request(options, (res) => {
         console.log('[CLOUD] Response received! Status:', res.statusCode);
-        console.log('[CLOUD] Response headers:', JSON.stringify(res.headers, null, 2));
         let data = '';
 
         res.on('data', (chunk) => {
@@ -130,14 +144,13 @@ function validateLicenseOnline(key) {
 
         res.on('end', () => {
           console.log('[CLOUD] Response complete. Total data:', data.length, 'bytes');
-          console.log('[CLOUD] Raw response text:', data.substring(0, 500));
+          if (res.statusCode >= 500) {
+            // Server-side failure is not a verdict on the license - treat like a network error
+            resolve({ active: false, hasLicense: false, message: `Network error: server returned ${res.statusCode}` });
+            return;
+          }
           try {
             const response = JSON.parse(data);
-            console.log('[CLOUD] ========== ADMIN PANEL RESPONSE ==========');
-            console.log('[CLOUD] Full response:', JSON.stringify(response, null, 2));
-            console.log('[CLOUD] Response keys:', Object.keys(response));
-            if (response.license) console.log('[CLOUD] License keys:', Object.keys(response.license));
-            console.log('[CLOUD] ==========================================');
 
             if (response.success) {
               // Handle different response formats from admin panel
@@ -156,6 +169,7 @@ function validateLicenseOnline(key) {
               const isLicenseActive = licenseStatus_value === 'active';
               const isLicenseSuspended = licenseStatus_value === 'suspended';
               const isLicenseRevoked = licenseStatus_value === 'revoked';
+              const isDeviceMismatch = licenseStatus_value === 'device_mismatch';
 
               const planName = licenseData.planName || 'Unknown Plan';
               const cloudBackupFlag = licenseData.requires_cloud_backup === true || licenseData.cloudBackupEnabled === true;
@@ -194,6 +208,11 @@ function validateLicenseOnline(key) {
                 status: licenseStatus_value,
                 isSuspended: isLicenseSuspended,
                 isRevoked: isLicenseRevoked,
+                isDeviceMismatch: isDeviceMismatch,
+                deviceName: getDeviceName(),
+                isExpired: licenseStatus_value === 'expired',
+                inGrace: !!licenseData.inGrace,
+                graceDaysLeft: Number(licenseData.graceDaysLeft) || 0,
                 daysUntilSuspension: daysUntilSuspension,
                 validatedAt: new Date().toISOString(),
                 message: isLicenseActive ? 'License active' : (response.reason || `License ${licenseStatus_value}`),
@@ -276,32 +295,57 @@ function validateLicenseOnline(key) {
   });
 }
 
+function isNetworkFailure(result) {
+  return !result.hasLicense && /network|timeout|error/i.test(result.message || '');
+}
+
+// Read the license cache regardless of its age (used only as an offline fallback).
+function readLicenseCacheFile() {
+  try {
+    const cachePath = getLicenseCachePath();
+    if (fs.existsSync(cachePath)) return JSON.parse(fs.readFileSync(cachePath, 'utf8'));
+  } catch (err) {}
+  return null;
+}
+
+// When the admin panel can't be reached, keep a previously-active license working
+// (until expiry + grace period) instead of locking the shop out.
+function fallbackToCache(cached) {
+  if (!cached || !cached.active || !cached.expiresAt) return null;
+  const expiresAt = new Date(cached.expiresAt);
+  const now = new Date();
+  const daysSinceExpiry = (now - expiresAt) / (1000 * 60 * 60 * 24);
+  if (expiresAt > now || daysSinceExpiry <= GRACE_PERIOD_DAYS) {
+    const daysRemaining = Math.max(0, Math.ceil((expiresAt - now) / (1000 * 60 * 60 * 24)));
+    licenseStatus = { ...cached, daysRemaining, needsVerification: true };
+    return licenseStatus;
+  }
+  return null;
+}
+
+async function validateKeyWithFallback(key) {
+  const result = await validateLicenseOnline(key);
+  if (isNetworkFailure(result)) {
+    const fallback = fallbackToCache(readLicenseCacheFile());
+    if (fallback) {
+      console.log('[CLOUD] Network error - using cached license as fallback');
+      return recordVerdict(fallback);
+    }
+  }
+  return recordVerdict(result);
+}
+
 async function validateLicenseOnStartup() {
-  const cached = getCachedLicense();
+  return recordVerdict(await checkLicenseOnStartup());
+}
+
+async function checkLicenseOnStartup() {
+  const cached = readLicenseCacheFile();
 
   // Always try to re-validate online to catch revocations/suspensions
   if (cached && cached.key) {
     console.log('[CLOUD] Re-validating license on startup to catch revocations...');
-    const result = await validateLicenseOnline(cached.key);
-
-    // If the online check failed due to a network/timeout error (not a real rejection
-    // from the server), fall back to the cached license rather than locking the user out.
-    const isNetworkFailure = !result.hasLicense &&
-      /network|timeout|error:/i.test(result.message || '');
-
-    if (isNetworkFailure && cached.expiresAt) {
-      const expiresAt = new Date(cached.expiresAt);
-      const now = new Date();
-      const daysSinceExpiry = (now - expiresAt) / (1000 * 60 * 60 * 24);
-      if (expiresAt > now || daysSinceExpiry <= GRACE_PERIOD_DAYS) {
-        console.log('[CLOUD] Network error at startup - using cached license as fallback');
-        const daysRemaining = Math.max(0, Math.ceil((expiresAt - now) / (1000 * 60 * 60 * 24)));
-        licenseStatus = { ...cached, daysRemaining, needsVerification: true };
-        return licenseStatus;
-      }
-    }
-
-    return result;
+    return validateKeyWithFallback(cached.key);
   }
 
   // Check cached license if online validation fails
@@ -389,160 +433,6 @@ function getGracePeriodStatus() {
   return gracePeriodStatus;
 }
 
-async function triggerAutoBackup() {
-  if (!licenseStatus.active || !db) return;
-
-  try {
-    const tempPath = path.join(app.getPath('userData'), 'backup-temp.db');
-    const dbPath = path.join(app.getPath('userData'), 'batpos.db');
-
-    // Close DB for backup
-    if (db && db.close) {
-      try {
-        db.close();
-      } catch (err) {
-      }
-    }
-
-    // Copy DB file
-    fs.copyFileSync(dbPath, tempPath);
-
-    // Only upload to cloud if cloud backup is enabled for this license
-    if (licenseStatus.requires_cloud_backup) {
-      console.log('[CLOUD] Cloud backup enabled - encrypting and uploading...');
-
-      // Encrypt and upload to cloud
-      const key = deriveKey(licenseStatus.key, licenseStatus.storeName);
-      const buffer = fs.readFileSync(tempPath);
-      const encrypted = encrypt(buffer, key);
-
-      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-      await uploadToSupabase(
-        encrypted,
-        `backups/${licenseStatus.storeName}/${timestamp}.db.enc`
-      );
-
-      console.log('[CLOUD] Backup uploaded to cloud successfully');
-    } else {
-      console.log('[CLOUD] Cloud backup disabled for this license - backup stored locally only');
-    }
-
-    fs.unlinkSync(tempPath);
-  } catch (err) {
-    console.error('[CLOUD] Auto backup error:', err);
-  }
-}
-
-function deriveKey(licenseKey, storeName) {
-  return crypto.pbkdf2Sync(licenseKey + storeName, 'batpos-salt', 100000, 32, 'sha256');
-}
-
-function encrypt(buffer, key) {
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-  const enc = Buffer.concat([cipher.update(buffer), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return Buffer.concat([iv, tag, enc]);
-}
-
-async function uploadToSupabase(encryptedBuffer, filePath) {
-  return new Promise((resolve) => {
-    try {
-      const payload = encryptedBuffer;
-      const url = new URL(`${ADMIN_PANEL_URL}/api/backups/upload`);
-
-      const options = {
-        hostname: url.hostname,
-        port: url.port || (url.protocol === 'https:' ? 443 : 80),
-        path: url.pathname + url.search,
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/octet-stream',
-          'X-File-Path': filePath,
-          'X-License-Key': licenseStatus.key || '',
-          'X-Store-Name': licenseStatus.storeName || '',
-          'Content-Length': payload.length,
-        },
-        timeout: 30000,
-      };
-
-      const httpModule = url.protocol === 'https:' ? https : http;
-
-      const req = httpModule.request(options, (res) => {
-        let data = '';
-        res.on('data', (chunk) => { data += chunk; });
-        res.on('end', () => {
-          try {
-            const response = JSON.parse(data);
-            if (response.success) {
-              console.log('[CLOUD] Backup uploaded to cloud:', filePath);
-              resolve(true);
-            } else {
-              console.error('[CLOUD] Upload failed:', response.error);
-              resolve(false);
-            }
-          } catch (err) {
-            resolve(false);
-          }
-        });
-      });
-
-      req.on('error', (err) => {
-        console.error('[CLOUD] Upload error:', err.message);
-        resolve(false);
-      });
-
-      req.on('timeout', () => {
-        req.destroy();
-        resolve(false);
-      });
-
-      req.write(payload);
-      req.end();
-    } catch (err) {
-      console.error('[CLOUD] Upload exception:', err);
-      resolve(false);
-    }
-  });
-}
-
-async function uploadBackupToCloud(backupInfo) {
-  try {
-    if (!licenseStatus.active || !licenseStatus.requires_cloud_backup) {
-      console.warn('[CLOUD] Cloud backup not enabled for this license');
-      return false;
-    }
-
-    const backupPath = backupInfo.backupPath;
-    if (!fs.existsSync(backupPath)) {
-      console.error('[CLOUD] Backup file not found:', backupPath);
-      return false;
-    }
-
-    // Read backup file
-    const fileBuffer = fs.readFileSync(backupPath);
-    console.log('[CLOUD] Read backup file:', backupInfo.fileName, 'Size:', fileBuffer.length);
-
-    // Encrypt with AES-256-GCM
-    const encryptionKey = crypto.pbkdf2Sync(
-      licenseStatus.key || 'batpos-backup',
-      'batpos-salt-2026',
-      100000,
-      32,
-      'sha256'
-    );
-    const encryptedBuffer = encryptBuffer(fileBuffer, encryptionKey);
-    console.log('[CLOUD] Encrypted backup:', encryptedBuffer.length, 'bytes');
-
-    // Upload to cloud
-    const uploadSuccess = await uploadToSupabase(encryptedBuffer, backupInfo.fileName);
-    return uploadSuccess;
-  } catch (err) {
-    console.error('[CLOUD] Backup upload error:', err);
-    return false;
-  }
-}
-
 function registerCloudHandlers() {
   console.log('[CLOUD] ========== REGISTERING CLOUD HANDLERS ==========');
 
@@ -550,10 +440,10 @@ function registerCloudHandlers() {
     console.log('[CLOUD] Handler: cloud:get-status called');
     // CRITICAL FIX: Don't just return cached status
     // Always re-validate to detect suspension/revocation changes from admin panel
-    if (licenseStatus && licenseStatus.key) {
+    const key = (licenseStatus && licenseStatus.key) || readLicenseCacheFile()?.key;
+    if (key) {
       console.log('[CLOUD] Re-validating license status on get-status request');
-      const validated = await validateLicenseOnline(licenseStatus.key);
-      return validated;
+      return validateKeyWithFallback(key);
     }
     // No license to validate
     return licenseStatus;
@@ -568,97 +458,9 @@ function registerCloudHandlers() {
 
   ipcMain.handle('cloud:activate-license', async (event, key) => {
     const result = await validateLicenseOnline(key);
+    // A failed attempt (wrong key, offline) must not lock out a shop whose licence is fine.
+    if (result.active === true) recordVerdict(result);
     return result;
-  });
-
-  ipcMain.handle('cloud:backup-now', async () => {
-    try {
-      // Check if cloud backup is enabled
-      if (!licenseStatus.active || !licenseStatus.requires_cloud_backup) {
-        return {
-          success: false,
-          message: 'Cloud backup is not enabled for your license'
-        };
-      }
-
-      // Create local backup
-      const localBackup = await createBackup();
-      console.log('[CLOUD] Local backup created:', localBackup.fileName);
-
-      // Upload to Supabase if license has cloud backup enabled
-      const uploadResult = await uploadBackupToCloud(localBackup);
-
-      if (uploadResult) {
-        console.log('[CLOUD] Backup uploaded to cloud successfully');
-        return {
-          success: true,
-          message: 'Backup completed and uploaded to cloud',
-          backup: localBackup,
-          uploadedToCloud: true
-        };
-      } else {
-        console.warn('[CLOUD] Local backup created but cloud upload failed');
-        return {
-          success: true,
-          message: 'Local backup created (cloud upload pending)',
-          backup: localBackup,
-          uploadedToCloud: false
-        };
-      }
-    } catch (err) {
-      console.error('[CLOUD] Backup error:', err);
-      return {
-        success: false,
-        message: 'Backup failed: ' + err.message
-      };
-    }
-  });
-
-  ipcMain.handle('cloud:list-backups', async () => {
-    try {
-      const backups = listBackups();
-      return {
-        success: true,
-        backups: backups.map(b => ({
-          ...b,
-          sizeKB: Math.round(b.size / 1024),
-        }))
-      };
-    } catch (err) {
-      return {
-        success: false,
-        backups: [],
-        message: err.message
-      };
-    }
-  });
-
-  ipcMain.handle('cloud:delete-backup', async (event, fileName) => {
-    try {
-      const success = deleteBackup(fileName);
-      return {
-        success,
-        message: success ? 'Backup deleted' : 'Failed to delete backup'
-      };
-    } catch (err) {
-      return {
-        success: false,
-        message: err.message
-      };
-    }
-  });
-
-  ipcMain.handle('cloud:open-backup-folder', async () => {
-    try {
-      const backupPath = getBackupPath();
-      require('electron').shell.openPath(backupPath);
-      return { success: true };
-    } catch (err) {
-      return {
-        success: false,
-        message: err.message
-      };
-    }
   });
 
   ipcMain.handle('cloud:get-license-info', () => {
@@ -703,13 +505,20 @@ function registerCloudHandlers() {
   console.log('[CLOUD] ========== ALL CLOUD HANDLERS REGISTERED ==========');
 }
 
+// Licence key currently in use (in memory or from the on-disk cache), for billing requests.
+function getActiveLicenseKey() {
+  return (licenseStatus && licenseStatus.key) || readLicenseCacheFile()?.key || null;
+}
+
 module.exports = {
   registerCloudHandlers,
+  getActiveLicenseKey,
   validateLicenseOnStartup,
+  isLicenceBlocking,
+  recordVerdict,
   getCachedLicenseStatus,
   getGracePeriodStatus,
   calculateGracePeriod,
   initializeGracePeriodIfNeeded,
-  triggerAutoBackup,
   setDatabase,
 };

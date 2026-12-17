@@ -1,0 +1,58 @@
+{
+  "url": "file:///C:/Users/Badar/AppData/Local/Temp/claude/s/102796106071/scratchpad/pkg/win-unpacked/resources/app.asar/dist/index.html",
+  "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-src 'none';",
+  "hasApi": true,
+  "nodeExposed": false,
+  "inlineEvalBlocked": false,
+  "setupStatus": {
+    "needsSetup": true
+  },
+  "protectedBeforeLogin": {
+    "success": false,
+    "error": "Please log in again.",
+    "denied": true
+  },
+  "setup": {
+    "success": true
+  },
+  "setupAgain": {
+    "success": false,
+    "error": "Setup has already been completed."
+  },
+  "login": {
+    "success": true,
+    "role": "admin",
+    "leaksHash": false
+  },
+  "saveProduct": {
+    "success": true,
+    "data": {
+      "productId": 1
+    }
+  },
+  "sale": {
+    "success": true,
+    "data": {
+      "saleId": 1,
+      "invoiceNumber": "INV-000001"
+    }
+  },
+  "tamperedSale": {
+    "success": false,
+    "error": "The price of Smoke Soap has changed. Remove it and add it again."
+  },
+  "dailySummary": {
+    "count": 1,
+    "revenue": 24000
+  },
+  "backup": {
+    "success": true,
+    "backup": {
+      "fileName": "batsos-2026-12-17T00-10-04-685Z.db.gz",
+      "size": 8679
+    },
+    "cloud": null
+  },
+  "bodyText": "BATSOS\nSHOP OPERATING SYSTEM\n\nPlease select your profile to continue\n\nOwner\n\nADMIN\n\nENTER PIN\n\nENTER 4-DIGIT CODE\n\n1\n2\n3\n4\n5\n6\n7\n8\n9\nCLEAR\n0",
+  "console": []
+}

@@ -22,14 +22,14 @@ const EXPORTS = [
   {
     id: 'gst-pdf',
     icon: '🏛',
-    title: 'GST Report',
-    desc: 'FBR-format tax summary with NTN / STRN',
+    title: 'Tax Report',
+    desc: 'Tax collected by rate and day, with your tax IDs',
     format: 'PDF',
     color: 'amber',
   },
   {
     id: 'products-pdf',
-    icon: '👕',
+    icon: '📦',
     title: 'Top Products',
     desc: 'Product performance analysis table',
     format: 'PDF',
@@ -38,8 +38,8 @@ const EXPORTS = [
   {
     id: 'cashier-pdf',
     icon: '👤',
-    title: 'Cashier Report',
-    desc: 'Per-cashier breakdown and performance metrics',
+    title: 'Staff Sales Report',
+    desc: 'Sales, averages and voids per staff member',
     format: 'PDF',
     color: 'teal',
   },

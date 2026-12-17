@@ -1,4 +1,4 @@
-// Prisma schema for a Postgres deployment of BATPOS Ledger
+// Prisma schema for a Postgres deployment of BATSOS Ledger
 
 datasource db {
   provider = "postgresql"

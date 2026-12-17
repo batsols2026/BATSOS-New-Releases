@@ -7,9 +7,11 @@ function loadConfig() {
     const configData = fs.readFileSync(configPath, 'utf8');
     const config = JSON.parse(configData);
 
-    // Override with environment variables if present
-    if (process.env.BATPOS_ADMIN_URL) {
-      config.licensing.adminPanelUrl = process.env.BATPOS_ADMIN_URL;
+    // Override with environment variables if present. Never in the installed app:
+    // pointing it at another server would let anyone fake an active licence.
+    const adminUrl = process.env.BATSOS_ADMIN_URL || process.env.BATPOS_ADMIN_URL;
+    if (adminUrl && !require('electron').app?.isPackaged) {
+      config.licensing.adminPanelUrl = adminUrl;
     }
 
     if (process.env.HTTP_BRIDGE_PORT) {

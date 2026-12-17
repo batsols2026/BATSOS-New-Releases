@@ -3,12 +3,17 @@ import ProductGrid from '../components/checkout/ProductGrid';
 import CartSidebar from '../components/checkout/CartSidebar';
 import { useAuth } from '../context/AuthContext';
 import Toast from '../components/Toast';
-import { formatPKR } from '../utils/formatPKR';
-import { X, Clock, ChevronDown, ChevronUp } from 'lucide-react';
+import { formatPKR, formatQty } from '../utils/formatPKR';
+import { variantLabel } from '../utils/variantLabel';
+import { X, Clock, ChevronDown, ChevronUp, Undo2, Lock, Unlock } from 'lucide-react';
 import ReceiptModal from '../components/reports/ReceiptModal';
+import ReturnModal from '../components/reports/ReturnModal';
+import ShiftModal from '../components/ShiftModal';
+
+const round3 = (n) => Math.round((Number(n) || 0) * 1000) / 1000;
 
 export default function Checkout() {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const [cart, setCart] = useState([]);
   const [catalog, setCatalog] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -17,18 +22,9 @@ export default function Checkout() {
   const [toast, setToast] = useState(null);
   const [completedSaleId, setCompletedSaleId] = useState(null);
   const [pendingRetrieve, setPendingRetrieve] = useState(null);
-
-  // Load catalog on mount
-  useEffect(() => {
-    async function load() {
-      if (window.api?.posGetCatalog) {
-        const res = await window.api.posGetCatalog();
-        if (res.success) setCatalog(res.data);
-      }
-      setLoading(false);
-    }
-    load();
-  }, []);
+  const [showReturn, setShowReturn] = useState(false);
+  const [shiftInfo, setShiftInfo] = useState({ requireShift: false, current: null });
+  const [shiftModal, setShiftModal] = useState(null); // 'open' | 'close' | null
 
   const refreshCatalog = useCallback(async () => {
     if (window.api?.posGetCatalog) {
@@ -37,29 +33,43 @@ export default function Checkout() {
     }
   }, []);
 
+  const refreshShift = useCallback(async () => {
+    if (!user || !window.api?.shiftGetCurrent) return;
+    const res = await window.api.shiftGetCurrent({ userId: user.id });
+    if (res?.success) setShiftInfo(res.data);
+  }, [user]);
+
+  useEffect(() => {
+    (async () => {
+      await refreshCatalog();
+      setLoading(false);
+    })();
+    refreshShift();
+  }, [refreshCatalog, refreshShift]);
+
   const handleAddToCart = (product, variant) => {
     setCart(prev => {
       const existing = prev.find(item => item.variant_id === variant.id);
       const currentQty = existing ? existing.quantity : 0;
-      if (currentQty >= variant.stock) {
-        setToast({ type: 'error', message: `Only ${variant.stock} units available for ${variant.size}/${variant.color}` });
+      const step = 1;
+      if (round3(currentQty + step) > variant.stock) {
+        setToast({ type: 'error', message: `Only ${formatQty(variant.stock)} available for ${product.name}${variantLabel(variant) ? ` (${variantLabel(variant)})` : ''}` });
         return prev;
       }
       if (existing) {
         return prev.map(item =>
-          item.variant_id === variant.id ? { ...item, quantity: item.quantity + 1 } : item
+          item.variant_id === variant.id ? { ...item, quantity: round3(item.quantity + step) } : item
         );
       }
-      // Suppress "Default / Default" label for no-variant products
-      const isDefault = variant.size === 'Default' && variant.color === 'Default';
       return [...prev, {
         product_id: product.id,
         variant_id: variant.id,
         product_name: product.name,
-        variant_desc: isDefault ? '' : `${variant.size} / ${variant.color}`,
+        variant_desc: variantLabel(variant),
         price: variant.price,
         cost_price: variant.cost_price,
-        tax_rate: product.tax_rate,
+        unit: product.unit || 'pcs',
+        allow_decimal: !!product.allow_decimal,
         quantity: 1,
         max_stock: variant.stock,
       }];
@@ -67,13 +77,14 @@ export default function Checkout() {
   };
 
   const handleUpdateQuantity = (variantId, newQty) => {
-    if (newQty < 1) { handleRemoveFromCart(variantId); return; }
+    const qty = round3(newQty);
+    if (qty <= 0) { handleRemoveFromCart(variantId); return; }
     const item = cart.find(i => i.variant_id === variantId);
-    if (item && newQty > item.max_stock) {
-      setToast({ type: 'error', message: `Only ${item.max_stock} units in stock` });
+    if (item && qty > item.max_stock) {
+      setToast({ type: 'error', message: `Only ${formatQty(item.max_stock)} in stock` });
       return;
     }
-    setCart(prev => prev.map(i => i.variant_id === variantId ? { ...i, quantity: newQty } : i));
+    setCart(prev => prev.map(i => i.variant_id === variantId ? { ...i, quantity: qty } : i));
   };
 
   const handleRemoveFromCart = (variantId) => {
@@ -85,24 +96,23 @@ export default function Checkout() {
     refreshCatalog();
   };
 
-  // ── Hold / Park current order ──
   const handleHoldOrder = () => {
     if (cart.length === 0) return;
     const newHeld = {
       id: Date.now(),
       items: [...cart],
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      total: cart.reduce((acc, item) => acc + item.price * item.quantity, 0),
+      total: cart.reduce((acc, item) => acc + Math.round(item.price * item.quantity), 0),
     };
     setHeldOrders(prev => [...prev, newHeld]);
     setCart([]);
-    setToast({ type: 'info', message: `Order #${heldOrders.length + 1} held — tap 📋 to retrieve` });
+    setToast({ type: 'info', message: `Order #${heldOrders.length + 1} held - open "held orders" to retrieve it` });
   };
 
   const handleRetrieveOrder = (order) => {
     if (cart.length > 0 && pendingRetrieve?.id !== order.id) {
       setPendingRetrieve(order);
-      setToast({ type: 'info', message: 'Cart has items — tap again to replace with held order.' });
+      setToast({ type: 'info', message: 'Cart has items - tap again to replace with held order.' });
       setTimeout(() => setPendingRetrieve(null), 4000);
       return;
     }
@@ -119,21 +129,48 @@ export default function Checkout() {
 
   const handleSaleComplete = (saleId) => {
     refreshCatalog();
-    if (saleId) {
-      setCompletedSaleId(saleId);
-    }
+    refreshShift();
+    if (saleId) setCompletedSaleId(saleId);
   };
+
+  const shiftOpen = !!shiftInfo.current;
+  const blockedByShift = shiftInfo.requireShift && !shiftOpen;
+
+  const toolbar = (
+    <>
+      {can('refund') && (
+        <button onClick={() => setShowReturn(true)}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border bg-slate-800 border-slate-700 text-amber-300 hover:text-amber-200">
+          <Undo2 className="w-3.5 h-3.5" /> Return
+        </button>
+      )}
+      <button onClick={() => setShiftModal(shiftOpen ? 'close' : 'open')}
+        title={shiftOpen ? 'Close your shift and count the drawer' : 'Open a shift with a starting cash float'}
+        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border ${shiftOpen ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300' : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-white'}`}>
+        {shiftOpen ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+        {shiftOpen ? 'Close Shift' : 'Open Shift'}
+      </button>
+    </>
+  );
 
   return (
     <div className="flex h-full w-full bg-slate-900 overflow-hidden font-sans relative">
       {toast && <Toast type={toast.type} message={toast.message} onClose={() => setToast(null)} />}
 
-      {/* Product Grid */}
-      <div className="flex-1 overflow-hidden relative">
-        <ProductGrid onAddToCart={handleAddToCart} catalog={catalog} loading={loading} />
+      <div className="flex-1 min-w-0 overflow-hidden relative">
+        <ProductGrid onAddToCart={handleAddToCart} catalog={catalog} loading={loading} toolbar={toolbar} />
+        {blockedByShift && (
+          <div className="absolute inset-0 z-20 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-6">
+            <div className="bg-slate-800 border border-slate-700 rounded-2xl p-6 max-w-sm text-center space-y-4">
+              <Clock className="w-10 h-10 text-indigo-400 mx-auto" />
+              <p className="text-white font-bold text-lg">Open a shift to start selling</p>
+              <p className="text-slate-400 text-sm">Your store requires each user to open a shift with a starting cash float.</p>
+              <button onClick={() => setShiftModal('open')} className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold">Open Shift</button>
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Cart Sidebar */}
       <CartSidebar
         cart={cart}
         updateQuantity={handleUpdateQuantity}
@@ -145,7 +182,6 @@ export default function Checkout() {
         onSaleComplete={handleSaleComplete}
       />
 
-      {/* ── Held Orders Compact Dropdown ── */}
       {heldOrders.length > 0 && (
         <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[100]">
           <div className="relative">
@@ -193,14 +229,6 @@ export default function Checkout() {
         </div>
       )}
 
-      <style>{`
-        @keyframes slideUp {
-          from { opacity: 0; transform: translateY(8px); }
-          to   { opacity: 1; transform: translateY(0); }
-        }
-      `}</style>
-
-      {/* Receipt Modal for newly completed sale */}
       {completedSaleId && (
         <ReceiptModal
           saleId={completedSaleId}
@@ -210,6 +238,22 @@ export default function Checkout() {
             success: (msg) => setToast({ type: 'success', message: msg }),
             error: (msg) => setToast({ type: 'error', message: msg })
           }}
+        />
+      )}
+
+      {showReturn && (
+        <ReturnModal
+          onClose={() => setShowReturn(false)}
+          onDone={() => { refreshCatalog(); refreshShift(); }}
+        />
+      )}
+
+      {shiftModal && (
+        <ShiftModal
+          mode={shiftModal}
+          summary={shiftInfo.current}
+          onClose={() => { setShiftModal(null); refreshShift(); }}
+          onChanged={() => refreshShift()}
         />
       )}
     </div>

@@ -9,28 +9,31 @@ import TopProducts       from '../components/reports/TopProducts';
 import CashierPerformance from '../components/reports/CashierPerformance';
 import GstReport         from '../components/reports/GstReport';
 import ExportCenter      from '../components/reports/ExportCenter';
-
-const TABS = [
-  { id: 'daily',    label: 'Analytics',           icon: '📊' },
-  { id: 'history',  label: 'Sales History',       icon: '🧾' },
-  { id: 'products', label: 'Top Products',         icon: '👕' },
-  { id: 'cashiers', label: 'Cashier Performance',  icon: '👤' },
-  { id: 'gst',      label: 'GST Report',           icon: '🏛' },
-  { id: 'export',   label: 'Export Center',        icon: '⬇' },
-];
+import { useStoreSettings } from '../hooks/useStoreSettings';
 
 export default function Reports() {
-  const { role, isElevated } = useAuth();
+  const { can } = useAuth();
   const [activeTab, setActiveTab] = useState('daily');
   const { toasts, toast, dismiss } = useToast();
+  const settings = useStoreSettings();
+  const taxLabel = settings?.tax_label || 'Tax';
 
-  if (!isElevated) { // admin and manager can access reports
+  if (!can('reports')) {
     return <Navigate to="/" replace />;
   }
 
+  const TABS = [
+    { id: 'daily',    label: 'Analytics',         icon: '📊' },
+    { id: 'history',  label: 'Sales History',     icon: '🧾' },
+    { id: 'products', label: 'Top Products',      icon: '📦' },
+    { id: 'cashiers', label: 'Staff Sales',       icon: '👤' },
+    { id: 'gst',      label: `${taxLabel} Report`, icon: '🏛' },
+    { id: 'export',   label: 'Export Center',     icon: '⬇' },
+  ];
+
   return (
-    <div className="flex h-screen bg-surface-900 overflow-hidden">
-      <aside className="w-56 flex-shrink-0 bg-surface-950 border-r border-surface-800 flex flex-col">
+    <div className="flex h-full bg-surface-900 overflow-hidden">
+      <aside className="w-48 xl:w-56 flex-shrink-0 bg-surface-950 border-r border-surface-800 flex flex-col">
         <div className="px-5 py-5 border-b border-surface-800">
           <div className="flex items-center gap-2.5">
             <div><p className="text-sm font-semibold text-slate-100 leading-none tracking-widest uppercase">Reports</p></div>
@@ -47,7 +50,7 @@ export default function Reports() {
       </aside>
 
       <main className="flex-1 overflow-y-auto">
-        <div className="px-8 py-7 max-w-7xl">
+        <div className="px-4 xl:px-8 py-7 max-w-7xl">
           {activeTab === 'daily'    && <DailySummary toast={toast} />}
           {activeTab === 'history'  && <SalesHistory toast={toast} />}
           {activeTab === 'products' && <TopProducts  toast={toast} />}

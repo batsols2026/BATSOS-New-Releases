@@ -38,7 +38,6 @@ contextBridge.exposeInMainWorld('api', {
   posReceiveKhataPayment: (payload) => ipcRenderer.invoke('pos:receiveKhataPayment', payload),
   posGetCustomerHistory: (id) => ipcRenderer.invoke('pos:getCustomerHistory', id),
   // Ledger APIs
-  posCreateLedgerTransaction: (payload) => ipcRenderer.invoke('pos:createLedgerTransaction', payload),
   posGetCustomerSummary: (id) => ipcRenderer.invoke('pos:getCustomerSummary', id),
   posGetLedgerOverview: (payload) => ipcRenderer.invoke('pos:getLedgerOverview', payload),
   posSetCreditLimit: (payload) => ipcRenderer.invoke('pos:setCreditLimit', payload),
@@ -72,6 +71,7 @@ contextBridge.exposeInMainWorld('api', {
 
   // Auth operations
   authLogin: (payload) => ipcRenderer.invoke('auth:login', payload),
+  authLogout: () => ipcRenderer.invoke('auth:logout'),
   authGetUsers: () => ipcRenderer.invoke('auth:get-users'),
   authCreateUser: (payload) => ipcRenderer.invoke('auth:create-user', payload),
   authUpdateUser: (payload) => ipcRenderer.invoke('auth:update-user', payload),
@@ -105,7 +105,43 @@ contextBridge.exposeInMainWorld('api', {
   // Cloud backup & licensing
   cloudGetStatus: () => ipcRenderer.invoke('cloud:get-status'),
   cloudActivateLicense: (key) => ipcRenderer.invoke('cloud:activate-license', key),
-  cloudBackupNow: () => ipcRenderer.invoke('cloud:backup-now'),
-  cloudListBackups: () => ipcRenderer.invoke('cloud:list-backups'),
-  cloudRestore: (version) => ipcRenderer.invoke('cloud:restore', version),
+
+  // Backup & restore
+  backupStatus: () => ipcRenderer.invoke('backup:status'),
+  backupCreate: () => ipcRenderer.invoke('backup:create'),
+  backupDelete: (payload) => ipcRenderer.invoke('backup:delete', payload),
+  backupRestore: (payload) => ipcRenderer.invoke('backup:restore', payload),
+  backupOpenFolder: () => ipcRenderer.invoke('backup:open-folder'),
+  backupCloudList: () => ipcRenderer.invoke('backup:cloud-list'),
+  backupCloudDownload: (payload) => ipcRenderer.invoke('backup:cloud-download', payload),
+
+  // BATSOS 3.0
+  posAdjustStock: (payload) => ipcRenderer.invoke('pos:adjustStock', payload),
+  posGetStockHistory: (payload) => ipcRenderer.invoke('pos:getStockHistory', payload),
+  saveRolePermissions: (payload) => ipcRenderer.invoke('settings:save-permissions', payload),
+  returnsFindSale: (payload) => ipcRenderer.invoke('returns:findSale', payload),
+  returnsCreate: (payload) => ipcRenderer.invoke('returns:create', payload),
+  returnsList: (payload) => ipcRenderer.invoke('returns:list', payload),
+  shiftGetCurrent: (payload) => ipcRenderer.invoke('shifts:getCurrent', payload),
+  shiftOpen: (payload) => ipcRenderer.invoke('shifts:open', payload),
+  shiftClose: (payload) => ipcRenderer.invoke('shifts:close', payload),
+  shiftSummary: (payload) => ipcRenderer.invoke('shifts:summary', payload),
+  shiftList: (payload) => ipcRenderer.invoke('shifts:list', payload),
+  staffList: (payload) => ipcRenderer.invoke('staff:list', payload),
+  staffSave: (payload) => ipcRenderer.invoke('staff:save', payload),
+  staffSetActive: (payload) => ipcRenderer.invoke('staff:setActive', payload),
+  staffSetAccess: (payload) => ipcRenderer.invoke('staff:setAccess', payload),
+  attendanceGetDay: (payload) => ipcRenderer.invoke('attendance:getDay', payload),
+  attendanceMark: (payload) => ipcRenderer.invoke('attendance:mark', payload),
+  attendanceMonth: (payload) => ipcRenderer.invoke('attendance:month', payload),
+  leavesList: (payload) => ipcRenderer.invoke('leaves:list', payload),
+  leavesSave: (payload) => ipcRenderer.invoke('leaves:save', payload),
+  leavesDecide: (payload) => ipcRenderer.invoke('leaves:decide', payload),
+  payrollGet: (payload) => ipcRenderer.invoke('payroll:get', payload),
+  payrollRecord: (payload) => ipcRenderer.invoke('payroll:record', payload),
+  staffPayments: (payload) => ipcRenderer.invoke('staff:payments', payload),
+  openExternal: (payload) => ipcRenderer.invoke('app:open-external', payload),
+  billingGet: () => ipcRenderer.invoke('billing:get'),
+  billingCreateInvoice: (payload) => ipcRenderer.invoke('billing:createInvoice', payload),
+  billingSubmitProof: (payload) => ipcRenderer.invoke('billing:submitProof', payload),
 });

@@ -1,10 +1,10 @@
 const https = require('https');
 const http = require('http');
 const config = require('./config-loader');
-const { getOrCreateDeviceId } = require('./deviceId');
+const { getOrCreateDeviceId, getDeviceName } = require('./deviceId');
 
 const ADMIN_PANEL_URL = config.licensing.adminPanelUrl;
-const HEARTBEAT_INTERVAL_HOURS = 24;
+const HEARTBEAT_INTERVAL_HOURS = 6;
 
 let lastHeartbeatTime = null;
 let db = null;
@@ -36,12 +36,11 @@ function getSalesMetrics() {
     if (!db) return { totalSalesCount: 0, thisMonthSalesCount: 0 };
 
     const now = new Date();
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
-    const today = now.toISOString().split('T')[0];
+    const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
 
     const totalResult = db.prepare('SELECT COUNT(*) as count FROM sales').get();
     const monthResult = db.prepare(
-      'SELECT COUNT(*) as count FROM sales WHERE DATE(created_at) >= ?'
+      `SELECT COUNT(*) as count FROM sales WHERE DATE(created_at, 'localtime') >= ?`
     ).get(monthStart);
 
     return {
@@ -57,9 +56,9 @@ function getLastLoginTime() {
   try {
     if (!db) return null;
     const result = db.prepare(
-      'SELECT created_at FROM login_attempts WHERE success = 1 ORDER BY created_at DESC LIMIT 1'
+      'SELECT attempted_at FROM login_attempts WHERE success = 1 ORDER BY id DESC LIMIT 1'
     ).get();
-    return result?.created_at || null;
+    return result?.attempted_at || null;
   } catch (err) {
     return null;
   }
@@ -75,7 +74,7 @@ function getLicenseKey() {
     const licensePath = path.join(app.getPath('userData'), 'license.json');
     if (fs.existsSync(licensePath)) {
       const data = JSON.parse(fs.readFileSync(licensePath, 'utf8'));
-      return data.key || null;
+      return data.key ? String(data.key).replace(/-/g, '').toUpperCase() : null;
     }
   } catch (err) {
   }
@@ -90,12 +89,18 @@ function shouldSendHeartbeat() {
   return hoursPassed >= HEARTBEAT_INTERVAL_HOURS;
 }
 
+function getAppVersion() {
+  try { return require('electron').app.getVersion(); } catch (err) { return null; }
+}
+
 function sendHeartbeat(licenseKey, deviceId, storeName, metrics, lastLoginTime) {
   return new Promise((resolve) => {
     try {
       const payload = JSON.stringify({
         licenseKey,
         deviceId,
+        deviceName: getDeviceName(),
+        appVersion: getAppVersion(),
         storeName,
         lastHeartbeat: new Date().toISOString(),
         totalSalesCount: metrics.totalSalesCount,
@@ -128,6 +133,10 @@ function sendHeartbeat(licenseKey, deviceId, storeName, metrics, lastLoginTime) 
         res.on('end', () => {
           try {
             const response = JSON.parse(data);
+            if (res.statusCode >= 400) {
+              resolve({ success: false, error: response.error || `HTTP ${res.statusCode}` });
+              return;
+            }
             lastHeartbeatTime = new Date();
 
             // Log heartbeat activity to database

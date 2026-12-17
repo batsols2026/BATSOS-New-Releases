@@ -1,6 +1,9 @@
 const { ipcMain } = require('electron');
 const bcrypt = require('bcryptjs');
 const { getDb } = require('../database');
+const { buildDefaultPermissions } = require('../permissions');
+const config = require('../config-loader');
+const { validPin } = require('./auth');
 
 function registerSetupHandlers() {
   ipcMain.handle('setup:getStatus', async () => {
@@ -14,27 +17,51 @@ function registerSetupHandlers() {
   });
 
   ipcMain.handle('setup:complete', async (_, payload) => {
-    const { storeName, address, phone, province, adminName, adminPin, categories, cashTaxRate, cardTaxRate, businessType, allowCredit, allowPartialPayments, customerTerm } = payload;
+    const {
+      storeName, address, phone, province, region, country, adminName, adminPin, categories,
+      cashTaxRate, cardTaxRate, businessType, allowCredit, allowPartialPayments, customerTerm,
+      currencyCode, taxLabel, taxIdLabel, taxId2Label, invoicePrefix, ntn, strn, receiptFooter,
+    } = payload || {};
     const db = getDb();
     try {
-      // Validate PIN
-      const pinStr = String(adminPin).trim();
-      if (!pinStr || pinStr.length !== 4 || !/^\d{4}$/.test(pinStr)) {
-        return { success: false, error: 'PIN must be exactly 4 digits.' };
+      // Public channel (runs before anyone can log in), so it must only ever work once:
+      // otherwise anyone at the till could create a new admin account.
+      const done = db.prepare('SELECT setup_complete FROM store_settings WHERE id = 1').get()?.setup_complete === 1;
+      const hasUsers = db.prepare('SELECT COUNT(*) AS c FROM users').get().c > 0;
+      if (done || hasUsers) return { success: false, error: 'Setup has already been completed.' };
+
+      const pinStr = String(adminPin ?? '').trim();
+      if (!validPin(pinStr)) {
+        return { success: false, error: `PIN must be exactly ${config.security.pinLength} digits.` };
+      }
+
+      if (!adminName || !String(adminName).trim()) {
+        return { success: false, error: 'Admin name is required.' };
+      }
+      if (!storeName || !String(storeName).trim()) {
+        return { success: false, error: 'Store name is required.' };
       }
 
       db.transaction(() => {
+        const regionValue = region || province || '';
         db.prepare(`
           UPDATE store_settings SET
-            name = ?, address = ?, phone = ?, province = ?,
+            name = ?, address = ?, phone = ?, province = ?, region = ?, country = ?,
             cash_tax_rate = ?, card_tax_rate = ?, setup_complete = 1,
-            business_type = ?, allow_credit = ?, allow_partial_payments = ?, customer_term = ?
+            business_type = ?, allow_credit = ?, allow_partial_payments = ?, customer_term = ?,
+            currency_code = ?, tax_label = ?, tax_id_label = ?, tax_id2_label = ?, invoice_prefix = ?,
+            role_permissions = COALESCE(role_permissions, ?), ntn = ?, strn = ?, receipt_footer = ?
           WHERE id = 1
-        `).run(storeName, address || '', phone || '', province || 'Punjab', cashTaxRate ?? 16, cardTaxRate ?? 5,
-               businessType || 'retail', allowCredit ? 1 : 0, allowPartialPayments !== false ? 1 : 0, customerTerm || 'Customer');
+        `).run(String(storeName).trim(), address || '', phone || '', regionValue, regionValue, country || '',
+               cashTaxRate ?? 0, cardTaxRate ?? 0,
+               businessType || 'retail', allowCredit ? 1 : 0, allowPartialPayments !== false ? 1 : 0, customerTerm || 'Customer',
+               (currencyCode || 'USD').toUpperCase().slice(0, 3), taxLabel || 'Tax', taxIdLabel || 'Tax ID', taxId2Label || 'Reg. No.',
+               invoicePrefix != null ? String(invoicePrefix).slice(0, 12) : 'INV-',
+               JSON.stringify(buildDefaultPermissions('["ledger"]')), ntn || '', strn || '', receiptFooter || '');
 
         const pinHash = bcrypt.hashSync(pinStr, 10);
-        db.prepare('INSERT INTO users (name, pin_hash, role) VALUES (?, ?, ?)').run(adminName.trim(), pinHash, 'admin');
+        const adminId = db.prepare('INSERT INTO users (name, pin_hash, role) VALUES (?, ?, ?)').run(adminName.trim(), pinHash, 'admin').lastInsertRowid;
+        db.prepare('INSERT INTO staff (name, designation, user_id) VALUES (?, ?, ?)').run(adminName.trim(), 'Owner / Admin', adminId);
 
         db.prepare('DELETE FROM categories').run();
         const insertCat = db.prepare('INSERT INTO categories (name, active) VALUES (?, 1)');

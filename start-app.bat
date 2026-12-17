@@ -1,29 +1,24 @@
 @echo off
-REM BATPOS Application Launcher
-REM Checks if app is installed, launches it. Otherwise launches installer.
+REM BATSOS Application Launcher
+REM Launches the installed app, otherwise starts the newest installer in dist-electron.
 
 setlocal enabledelayedexpansion
 
-REM Check if app is installed in Program Files
-if exist "%PROGRAMFILES%\BATPOS\BATPOS.exe" (
-    start "" "%PROGRAMFILES%\BATPOS\BATPOS.exe"
-    exit /b 0
+for %%P in ("%LOCALAPPDATA%\Programs\BATSOS\BATSOS.exe" "%PROGRAMFILES%\BATSOS\BATSOS.exe" "%PROGRAMFILES(X86)%\BATSOS\BATSOS.exe") do (
+    if exist %%P (
+        start "" %%P
+        exit /b 0
+    )
 )
 
-REM Check alternate location
-if exist "%PROGRAMFILES(X86)%\BATPOS\BATPOS.exe" (
-    start "" "%PROGRAMFILES(X86)%\BATPOS\BATPOS.exe"
-    exit /b 0
-)
-
-REM App not installed, launch installer
-echo BATPOS is not installed. Starting installer...
+echo BATSOS is not installed. Starting installer...
 cd /d "%~dp0dist-electron"
-if exist "BATPOS Setup 2.0.0.exe" (
-    start "" "BATPOS Setup 2.0.0.exe"
+set "INSTALLER="
+for /f "delims=" %%F in ('dir /b /o:d "BATSOS-Setup-*.exe" 2^>nul') do set "INSTALLER=%%F"
+if defined INSTALLER (
+    start "" "!INSTALLER!"
     exit /b 0
-) else (
-    echo Error: Installer not found at dist-electron\BATPOS Setup 2.0.0.exe
-    pause
-    exit /b 1
 )
+echo Error: no BATSOS-Setup-*.exe found in dist-electron. Run "npm run build:installer" first.
+pause
+exit /b 1

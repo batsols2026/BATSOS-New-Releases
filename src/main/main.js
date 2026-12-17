@@ -4,118 +4,107 @@ const http = require('http');
 // Patch module system before requiring electron
 require('./electron-patch');
 
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, Menu, session } = require('electron');
 const config = require('./config-loader');
 
-// Import IPC handlers
-const { registerReportHandlers } = require('./ipc/reports');
-const { registerExportHandlers } = require('./ipc/exports');
-const { registerPosHandlers } = require('./ipc/pos');
-const { registerAuthHandlers } = require('./ipc/auth');
-const { registerPrintHandlers } = require('./ipc/print');
-const { registerSetupHandlers } = require('./ipc/setup');
-const { registerCloudHandlers, setDatabase, calculateGracePeriod } = require('./ipc/cloud');
-const { registerUpdaterHandlers } = require('./ipc/updater');
-const { initDatabase } = require('./database');
+// The app was renamed BATPOS -> BATSOS. Keep using the original data folder so
+// existing shops keep their database, license and device binding after updating.
+// BATSOS_USER_DATA_DIR points a run at a separate folder (QA / support), never at shop data.
+try {
+  if (process.env.BATSOS_USER_DATA_DIR) app.setPath('userData', path.resolve(process.env.BATSOS_USER_DATA_DIR));
+  else if (app.isPackaged) app.setPath('userData', path.join(app.getPath('appData'), 'BATPOS'));
+} catch (e) {
+  console.error('[MAIN] Could not pin userData path:', e.message);
+}
+
+// One running copy only (two copies would write to the same shop database).
+// A second launch just brings the open window to the front.
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  });
+}
+
+const { registerAllHandlers } = require('./ipc');
+const { setDatabase, validateLicenseOnStartup } = require('./ipc/cloud');
+const { startBackupSchedule } = require('./ipc/backups');
+const { initDatabase, closeDatabase } = require('./database');
 const { triggerHeartbeat, setDatabase: setHeartbeatDb } = require('./heartbeat');
 
-// CRITICAL: Log at startup to verify app is launching
-console.log('');
-console.log('═════════════════════════════════════════════════════');
-console.log('🚀 BATPOS APP STARTING - Main process loaded');
-console.log('═════════════════════════════════════════════════════');
-console.log('');
-
-// Get the internal ipcMain reference for HTTP bridge
-let ipcMainInternal = null;
+// Only an unpackaged run is dev. An env var must not turn DevTools back on in an installed copy.
+const isDev = !app.isPackaged;
+const devOrigin = `http://localhost:${config.ports.vite}`;
 
 let mainWindow;
-let ipcHandlers = {}; // Will be populated from electron-patch
+let ipcHandlers = {}; // raw handlers, used only by the dev HTTP bridge
 
-// Set up HTTP bridge for IPC communication from web renderer
+// Development only: lets the renderer run in a normal browser (vite) and still reach
+// the main-process handlers. Never started in the installed app, where the preload
+// provides window.api - an open local endpoint would let any website call the handlers.
 function setupHttpBridge() {
   const server = http.createServer((req, res) => {
-    // Enable CORS
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
+    res.setHeader('Access-Control-Allow-Origin', devOrigin);
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
     if (req.method === 'OPTIONS') {
-      res.writeHead(200);
+      res.writeHead(204);
       res.end();
       return;
     }
 
-    if (req.url === '/api/ipc' && req.method === 'POST') {
-      let body = '';
-      req.on('data', chunk => body += chunk);
-      req.on('end', () => {
-        try {
-          const { channel, args } = JSON.parse(body);
-
-          // Get the handler from ipcHandlers
-          const handler = ipcHandlers[channel];
-          if (!handler || typeof handler !== 'function') {
-            res.writeHead(404, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ error: 'No handler for channel: ' + channel }));
-            return;
-          }
-
-          // Execute the handler
-          Promise.resolve(handler({}, ...args))
-            .then(result => {
-              res.writeHead(200, { 'Content-Type': 'application/json' });
-              res.end(JSON.stringify({ success: true, data: result }));
-            })
-            .catch(err => {
-              res.writeHead(500, { 'Content-Type': 'application/json' });
-              res.end(JSON.stringify({ success: false, error: err.message }));
-            });
-        } catch (err) {
-          res.writeHead(400, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'Invalid request: ' + err.message }));
-        }
-      });
-    } else {
-      res.writeHead(404);
+    // A JSON content type forces a CORS preflight, and the origin must be the dev server,
+    // so other websites open in the developer's browser cannot drive the handlers.
+    const isJson = /^application\/json\b/i.test(req.headers['content-type'] || '');
+    if (req.url !== '/api/ipc' || req.method !== 'POST' || !isJson || req.headers.origin !== devOrigin) {
+      res.writeHead(403);
       res.end();
+      return;
     }
-  });
 
-  server.listen(config.ports.httpBridge, () => {
-    console.log(`[HTTP Bridge] IPC bridge listening on http://localhost:${config.ports.httpBridge}`);
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', () => {
+      try {
+        const { channel, args } = JSON.parse(body);
+        const handler = ipcHandlers[channel];
+        if (typeof handler !== 'function') {
+          res.writeHead(404, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'No handler for channel: ' + channel }));
+          return;
+        }
+        Promise.resolve(handler({}, ...(args || [])))
+          .then(result => {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ success: true, data: result }));
+          })
+          .catch(err => {
+            res.writeHead(500, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ success: false, error: err.message }));
+          });
+      } catch (err) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Invalid request: ' + err.message }));
+      }
+    });
   });
 
   server.on('error', (err) => {
-    if (err.code === 'EADDRINUSE') {
-      console.error(`[HTTP Bridge] Port ${config.ports.httpBridge} is already in use`);
-      console.error('[HTTP Bridge] Killing previous process and retrying in 2 seconds...');
+    console.error(`[HTTP Bridge] Not started (${err.code || err.message}). Browser dev mode will not reach the main process.`);
+  });
 
-      // Try to kill the process using the port (Windows)
-      if (process.platform === 'win32') {
-        const { execSync } = require('child_process');
-        try {
-          execSync(`netstat -ano | findstr :${config.ports.httpBridge}`, { stdio: 'pipe' });
-          execSync(`taskkill /F /IM BATPOS.exe 2>nul || true`, { stdio: 'pipe' });
-        } catch (e) {
-          // Ignore errors
-        }
-      }
-
-      // Retry listening after 2 seconds
-      setTimeout(() => {
-        server.listen(config.ports.httpBridge, () => {
-          console.log(`[HTTP Bridge] IPC bridge listening on http://localhost:${config.ports.httpBridge}`);
-        });
-      }, 2000);
-    } else {
-      console.error('[HTTP Bridge] Server error:', err);
-    }
+  server.listen(config.ports.httpBridge, '127.0.0.1', () => {
+    console.log(`[HTTP Bridge] Dev IPC bridge listening on http://127.0.0.1:${config.ports.httpBridge}`);
   });
 }
 
 function createWindow() {
-  const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
   const winConfig = config.windows.checkout;
 
   mainWindow = new BrowserWindow({
@@ -131,17 +120,36 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
+      webviewTag: false,
+      devTools: isDev,
     },
   });
 
   if (isDev) {
-    const devUrl = `http://localhost:${config.ports.vite}`;
-    mainWindow.loadURL(devUrl);
-    // mainWindow.webContents.openDevTools();
+    mainWindow.loadURL(devOrigin);
   } else {
     mainWindow.loadFile(path.join(__dirname, '../../dist/index.html'));
   }
+
+  // The app window only ever shows the app. Links to websites open in the browser;
+  // blank pop-ups (barcode label printing) are still allowed.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (!url || url === 'about:blank') {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: { webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, devTools: isDev } },
+      };
+    }
+    if (/^https?:\/\//i.test(url)) require('electron').shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    const allowed = isDev ? url.startsWith(devOrigin) : url.startsWith('file://');
+    if (allowed) return;
+    event.preventDefault();
+    if (/^https?:\/\//i.test(url)) require('electron').shell.openExternal(url);
+  });
 
   mainWindow.once('ready-to-show', () => {
     mainWindow.show();
@@ -153,95 +161,47 @@ function createWindow() {
   });
 }
 
+// The default Electron menu includes Reload and Toggle Developer Tools. Shops get no
+// menu on Windows; macOS keeps the standard app + edit menus (Quit, copy/paste shortcuts).
+function setApplicationMenu() {
+  if (isDev) return;
+  if (process.platform === 'darwin') {
+    Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }]));
+  } else {
+    Menu.setApplicationMenu(null);
+  }
+}
+
 app.whenReady().then(async () => {
-  // Initialize database
+  if (!gotSingleInstanceLock) return;
+
   const db = await initDatabase();
-
-  // Set up HTTP bridge for web renderer
-  setupHttpBridge();
-
-  // Set database reference for cloud and heartbeat modules
   setDatabase(db);
   setHeartbeatDb(db);
 
-  // Register all IPC handlers
-  console.log('');
-  console.log('═════════════════════════════════════════════════════');
-  console.log('📋 REGISTERING ALL IPC HANDLERS');
-  console.log('═════════════════════════════════════════════════════');
+  // Only the clipboard is ever needed (copying bank details on the billing screen).
+  session?.defaultSession?.setPermissionRequestHandler((_wc, permission, callback) => {
+    callback(permission === 'clipboard-sanitized-write');
+  });
 
-  try {
-    registerSetupHandlers(ipcHandlers);
-    console.log('✅ Setup handlers registered');
-  } catch (err) {
-    console.error('❌ Setup handlers error:', err);
-  }
+  const { failed } = registerAllHandlers(ipcHandlers, { devOrigin: isDev ? devOrigin : null });
+  if (failed.length) console.error('[MAIN] Some features failed to start:', failed.join(', '));
+  if (!app.isPackaged) setupHttpBridge();
 
-  try {
-    registerReportHandlers(ipcHandlers);
-    console.log('✅ Report handlers registered');
-  } catch (err) {
-    console.error('❌ Report handlers error:', err);
-  }
+  // Check the licence here too, so the guard enforces it even if the renderer never asks.
+  validateLicenseOnStartup().catch(() => {});
 
-  try {
-    registerExportHandlers(ipcHandlers);
-    console.log('✅ Export handlers registered');
-  } catch (err) {
-    console.error('❌ Export handlers error:', err);
-  }
+  setApplicationMenu();
 
-  try {
-    registerPosHandlers(ipcHandlers);
-    console.log('✅ POS handlers registered');
-  } catch (err) {
-    console.error('❌ POS handlers error:', err);
-  }
+  // Daily automatic backups (local, plus cloud when the licence has Cloud Backup)
+  startBackupSchedule();
 
-  try {
-    registerAuthHandlers(ipcHandlers);
-    console.log('✅ Auth handlers registered');
-  } catch (err) {
-    console.error('❌ Auth handlers error:', err);
-  }
+  setTimeout(() => { triggerHeartbeat().catch(() => {}); }, 2000);
+  // Re-check hourly; triggerHeartbeat itself only sends once per interval
+  setInterval(() => { triggerHeartbeat().catch(() => {}); }, 60 * 60 * 1000);
 
-  try {
-    registerPrintHandlers(ipcHandlers);
-    console.log('✅ Print handlers registered');
-  } catch (err) {
-    console.error('❌ Print handlers error:', err);
-  }
-
-  try {
-    console.log('⏳ ABOUT TO REGISTER CLOUD HANDLERS...');
-    registerCloudHandlers();
-    console.log('🟢 ✅ CLOUD HANDLERS REGISTERED SUCCESSFULLY!');
-  } catch (err) {
-    console.error('🔴 ❌ CRITICAL: CLOUD HANDLERS ERROR:', err);
-    console.error('Stack:', err.stack);
-  }
-
-  try {
-    registerUpdaterHandlers(ipcHandlers);
-    console.log('✅ Updater handlers registered');
-  } catch (err) {
-    console.error('❌ Updater handlers error:', err);
-  }
-
-  console.log('═════════════════════════════════════════════════════');
-  console.log('');
-
-  // Trigger heartbeat on app launch
-  setTimeout(() => {
-    triggerHeartbeat().catch(err => {
-    });
-  }, 2000);
-
-  // Capture handlers from ipcMain for HTTP bridge access
-  // The handlers are stored in the stub's ipcHandlers object
-  if (global.__ipcHandlers) {
-    ipcHandlers = global.__ipcHandlers;
-  }
+  // Dev-only fallback (Electron running as plain Node): the stub keeps handlers here
+  if (global.__ipcHandlers) ipcHandlers = global.__ipcHandlers;
 
   createWindow();
 
@@ -254,10 +214,7 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
-// Relaunch the app (called after factory reset so setup wizard appears fresh)
-ipcMain.handle('app:relaunch', () => {
-  app.relaunch();
-  app.exit(0);
+// Checkpoint the WAL and close cleanly so the database file is complete on disk.
+app.on('will-quit', () => {
+  closeDatabase();
 });
-
-ipcMain.handle('app:get-version', () => app.getVersion());

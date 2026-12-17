@@ -4,12 +4,18 @@ import {
   Banknote, BookOpen, X, Tag, ChevronDown, ChevronUp, User, Search, ShieldCheck
 } from 'lucide-react';
 import Toast from '../Toast';
-import { formatPKR } from '../../utils/formatPKR';
+import { formatPKR, formatQty, getCurrencySymbol } from '../../utils/formatPKR';
+import { useAuth } from '../../context/AuthContext';
 
 export default function CartSidebar({
   cart, updateQuantity, removeFromCart, clearCart,
   cashierId, onHoldOrder, heldCount, onSaleComplete
 }) {
+  const { can } = useAuth();
+  const canDiscount = can('discount');
+  const canCredit = can('credit_sale');
+  const currencySymbol = getCurrencySymbol();
+  const [taxLabel, setTaxLabel] = useState('Tax');
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [processing, setProcessing]       = useState(false);
   const [toast, setToast]                 = useState(null);
@@ -42,17 +48,18 @@ export default function CartSidebar({
 
   // ── Calculations (memoized for performance) ──
   const { rawSubtotal, totalQty } = useMemo(() => ({
-    rawSubtotal: cart.reduce((s, i) => s + i.price * i.quantity, 0),
-    totalQty:    cart.reduce((s, i) => s + i.quantity, 0)
+    rawSubtotal: cart.reduce((s, i) => s + Math.round(i.price * i.quantity), 0),
+    totalQty:    cart.length
   }), [cart]);
 
   const discountPaisa = useMemo(() => {
+    if (!canDiscount) return 0;
     if (!discountValue || isNaN(Number(discountValue)) || Number(discountValue) <= 0) return 0;
     if (discountType === 'percent') {
       return Math.round(rawSubtotal * Math.min(Number(discountValue), 100) / 100);
     }
     return Math.min(Math.round(Number(discountValue) * 100), rawSubtotal);
-  }, [discountValue, discountType, rawSubtotal]);
+  }, [discountValue, discountType, rawSubtotal, canDiscount]);
 
   const { actualSubtotal, taxAmount, total } = useMemo(() => {
     const sub = rawSubtotal - discountPaisa;
@@ -83,11 +90,12 @@ export default function CartSidebar({
   useEffect(() => {
     window.api?.getStoreSettings?.().then(s => {
       if (s) {
-        const rates = { cash: s.cash_tax_rate ?? 16, card: s.card_tax_rate ?? 5 };
+        const rates = { cash: s.cash_tax_rate ?? 0, card: s.card_tax_rate ?? 0 };
         setStoreTaxRates(rates);
         setTaxRate(rates.cash);
         setAllowCredit(s.allow_credit !== 0);
         setAllowPartialPayments(s.allow_partial_payments !== 0);
+        setTaxLabel(s.tax_label || 'Tax');
       }
     });
   }, []);
@@ -266,12 +274,12 @@ export default function CartSidebar({
   const payButtons = [
     { id: 'cash',  label: 'Cash',   Icon: Banknote,   active: 'bg-emerald-500/10 border-emerald-500/50 text-emerald-400' },
     { id: 'card',  label: 'Card',   Icon: CreditCard, active: 'bg-blue-500/10 border-blue-500/50 text-blue-400' },
-    ...(allowPartialPayments ? [{ id: 'partial', label: 'Partial', Icon: Tag, active: 'bg-purple-500/10 border-purple-500/50 text-purple-400' }] : []),
-    ...(allowCredit ? [{ id: 'khata', label: 'Credit', Icon: BookOpen, active: 'bg-amber-500/10 border-amber-500/50 text-amber-400' }] : []),
+    ...(allowPartialPayments && canCredit ? [{ id: 'partial', label: 'Split', Icon: Tag, active: 'bg-purple-500/10 border-purple-500/50 text-purple-400' }] : []),
+    ...(allowCredit && canCredit ? [{ id: 'khata', label: 'Credit', Icon: BookOpen, active: 'bg-amber-500/10 border-amber-500/50 text-amber-400' }] : []),
   ];
 
   return (
-    <div className="flex flex-col h-full bg-slate-900 w-80 lg:w-96 shrink-0 relative shadow-2xl z-10 border-l border-slate-700/50">
+    <div className="flex flex-col h-full min-h-0 bg-slate-900 w-72 xl:w-80 2xl:w-96 shrink-0 relative shadow-2xl z-10 border-l border-slate-700/50">
       {toast && <Toast type={toast.type} message={toast.message} onClose={() => setToast(null)} />}
 
       {/* ── Header ── */}
@@ -302,7 +310,7 @@ export default function CartSidebar({
             </button>
           )}
           <div className="text-[10px] uppercase tracking-widest border border-slate-700 bg-slate-900/50 text-slate-400 px-3 py-1.5 rounded-md font-bold">
-            {totalQty} {totalQty === 1 ? 'item' : 'products'}
+            {totalQty} {totalQty === 1 ? 'item' : 'items'}
           </div>
         </div>
       </div>
@@ -337,14 +345,26 @@ export default function CartSidebar({
                   <button onClick={() => updateQuantity(item.variant_id, item.quantity - 1)} className="p-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded transition-colors">
                     <Minus className="w-3 h-3" />
                   </button>
-                  <span className="text-sm font-medium text-slate-100 w-6 text-center select-none">{item.quantity}</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step={item.allow_decimal ? '0.001' : '1'}
+                    value={item.quantity}
+                    onChange={e => {
+                      const raw = e.target.value;
+                      if (raw === '') return;
+                      const n = item.allow_decimal ? Math.round(Number(raw) * 1000) / 1000 : Math.floor(Number(raw));
+                      if (Number.isFinite(n)) updateQuantity(item.variant_id, n);
+                    }}
+                    className="w-12 bg-transparent text-sm font-medium text-slate-100 text-center focus:outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+                  />
                   <button onClick={() => updateQuantity(item.variant_id, item.quantity + 1)} className="p-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded transition-colors">
                     <Plus className="w-3 h-3" />
                   </button>
                 </div>
                 <div className="text-right">
-                  <div className="text-sm font-bold text-indigo-300">{formatPKR(item.price * item.quantity)}</div>
-                  <div className="text-[10px] text-slate-500 font-medium">Tax: {item.tax_rate}%</div>
+                  <div className="text-sm font-bold text-indigo-300">{formatPKR(Math.round(item.price * item.quantity))}</div>
+                  <div className="text-[10px] text-slate-500 font-medium">{formatQty(item.quantity)}{item.unit && item.unit !== 'pcs' ? ` ${item.unit}` : ''} x {formatPKR(item.price)}</div>
                 </div>
               </div>
             </div>
@@ -422,7 +442,7 @@ export default function CartSidebar({
         )}
 
         {/* Step 2 — Discount (optional) */}
-        <div className="border border-dashed border-slate-700 rounded-xl p-3">
+        {canDiscount && <div className="border border-dashed border-slate-700 rounded-xl p-3">
           <div className="flex items-center justify-between text-xs font-bold text-slate-400 mb-3">
             <span className="flex items-center gap-2">
               <Tag className="w-3.5 h-3.5 text-indigo-400" />
@@ -443,7 +463,7 @@ export default function CartSidebar({
                 onClick={() => setDiscountType('fixed')}
                 className={`flex-1 py-1.5 rounded-lg text-xs font-bold border transition-all ${discountType === 'fixed' ? 'bg-indigo-500/20 border-indigo-500/40 text-indigo-300' : 'bg-slate-900 border-slate-700 text-slate-400 hover:bg-slate-800'}`}
               >
-                PKR Fixed
+                {currencySymbol} Fixed
               </button>
             </div>
 
@@ -454,15 +474,15 @@ export default function CartSidebar({
                 max={discountType === 'percent' ? 100 : undefined}
                 value={discountValue}
                 onChange={e => setDiscountValue(e.target.value)}
-                placeholder={discountType === 'percent' ? 'e.g. 10 (10% off)' : 'e.g. 500 (Rs 500 off)'}
+                placeholder={discountType === 'percent' ? 'e.g. 10 (10% off)' : 'Amount off'}
                 className="flex-1 bg-transparent text-sm text-slate-200 focus:outline-none placeholder:text-slate-600"
               />
               <span className="text-slate-500 text-xs font-bold shrink-0">
-                {discountType === 'percent' ? '%' : 'PKR'}
+                {discountType === 'percent' ? '%' : currencySymbol}
               </span>
             </div>
           </div>
-        </div>
+        </div>}
 
         {/* Step 3 — Cash received (only for cash payments) */}
         {paymentMethod === 'cash' && cart.length > 0 && (
@@ -474,7 +494,7 @@ export default function CartSidebar({
 
             <div className="space-y-3">
               <div className="flex items-center gap-2 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2">
-                <span className="text-slate-500 text-xs font-bold shrink-0">PKR</span>
+                <span className="text-slate-500 text-xs font-bold shrink-0">{currencySymbol}</span>
                 <input
                   type="number"
                   min="0"
@@ -610,12 +630,14 @@ export default function CartSidebar({
 
           <div className="flex justify-between items-center text-slate-400">
             <div className="flex items-center gap-2">
-              <span>Tax / GST</span>
+              <span>{taxLabel}</span>
               <div className="flex items-center gap-1 bg-slate-800 border border-slate-700 rounded px-1.5 py-0.5">
                 <input
                   type="number"
                   value={taxRate}
                   onChange={e => setTaxRate(e.target.value)}
+                  readOnly={!can('settings')}
+                  title={can('settings') ? undefined : 'Set in Settings'}
                   className="w-8 bg-transparent text-[11px] text-indigo-400 font-bold focus:outline-none text-center"
                 />
                 <span className="text-[10px] font-bold">%</span>

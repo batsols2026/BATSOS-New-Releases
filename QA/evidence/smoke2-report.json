@@ -1,0 +1,24 @@
+{
+  "evalBlockedByCsp": "EvalError: Refused to evaluate a string as JavaScript because 'unsafe-eval' is not an allow",
+  "clickedProfile": true,
+  "afterLoginHash": "#/",
+  "unlock": {
+    "found": 1,
+    "seen": [
+      "dark",
+      "suspended",
+      "no-license",
+      "",
+      ""
+    ]
+  },
+  "#/": "S Smoke Test Shop BATSOS Register Reports Inventory Ledger Staff Settings Night DARK MODE Owner ADMIN Log Out Products Return Open Shift Scan (F2) All Smoke Soa",
+  "#/inventory": "S Smoke Test Shop BATSOS Register Reports Inventory Ledger Staff Settings Night DARK MODE Owner ADMIN Log Out Inventory Products, stock levels and stock movemen",
+  "#/reports": "S Smoke Test Shop BATSOS Register Reports Inventory Ledger Staff Settings Night DARK MODE Owner ADMIN Log Out REPORTS 📊 Analytics 🧾 Sales History 📦 Top Produ",
+  "#/ledger": "S Smoke Test Shop BATSOS Register Reports Inventory Ledger Staff Settings Night DARK MODE Owner ADMIN Log Out Ledger & Finance Complete financial management — c",
+  "#/staff": "S Smoke Test Shop BATSOS Register Reports Inventory Ledger Staff Settings Night DARK MODE Owner ADMIN Log Out Staff Team members, app logins, attendance, leaves",
+  "#/settings": "S Smoke Test Shop BATSOS Register Reports Inventory Ledger Staff Settings Night DARK MODE Owner ADMIN Log Out Settings Store configuration, roles & access, lice",
+  "clickedExpenses": true,
+  "expensesText": "S Smoke Test Shop BATSOS Register Reports Inventory Ledger Staff Settings Night DARK MODE Owner ADMIN Log Out Ledger & Finance Complete financial management — customers, suppliers, purchases, cash flow, and debt recovery. Dashboard Customers Suppliers Bulk Buy Expenses Aging Report Expenses Recorded",
+  "logs": []
+}

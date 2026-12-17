@@ -1,8 +1,21 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Navigate } from 'react-router-dom';
-import { Settings as SettingsIcon, Save, Store, Users, Plus, Key, Shield, Briefcase, Edit2, Trash2, AlertTriangle, Database, X, Delete, Printer, Upload, ImageIcon, Tag, Percent, ToggleLeft, ToggleRight, Cloud, Lock, CheckCircle, Clock, PackageOpen, FileDown, RefreshCw, Download, Zap } from 'lucide-react';
+import { Navigate, Link, useLocation } from 'react-router-dom';
+import { Settings as SettingsIcon, Save, Store, Users, Plus, Key, Shield, Briefcase, Edit2, Trash2, AlertTriangle, Database, X, Delete, Printer, Upload, ImageIcon, Tag, Percent, ToggleLeft, ToggleRight, Cloud, Lock, CheckCircle, Clock, PackageOpen, FileDown, RefreshCw, Download, Zap, Globe, Smartphone, CreditCard } from 'lucide-react';
 import Toast from '../components/Toast';
 import { useAuth } from '../context/AuthContext';
+import { MODULE_PERMISSIONS, ACTION_PERMISSIONS } from '../utils/permissions';
+import { formatDateTime } from '../utils/dateHelpers';
+import PlanBilling from '../components/billing/PlanBilling';
+import BackupPanel from '../components/BackupPanel';
+
+const CURRENCIES = [
+  ['PKR', 'Pakistani Rupee'], ['INR', 'Indian Rupee'], ['BDT', 'Bangladeshi Taka'], ['LKR', 'Sri Lankan Rupee'], ['NPR', 'Nepalese Rupee'],
+  ['AED', 'UAE Dirham'], ['SAR', 'Saudi Riyal'], ['QAR', 'Qatari Riyal'], ['KWD', 'Kuwaiti Dinar'], ['OMR', 'Omani Rial'], ['BHD', 'Bahraini Dinar'],
+  ['USD', 'US Dollar'], ['CAD', 'Canadian Dollar'], ['GBP', 'British Pound'], ['EUR', 'Euro'], ['AUD', 'Australian Dollar'], ['NZD', 'New Zealand Dollar'],
+  ['TRY', 'Turkish Lira'], ['EGP', 'Egyptian Pound'], ['NGN', 'Nigerian Naira'], ['KES', 'Kenyan Shilling'], ['ZAR', 'South African Rand'],
+  ['MYR', 'Malaysian Ringgit'], ['IDR', 'Indonesian Rupiah'], ['PHP', 'Philippine Peso'], ['SGD', 'Singapore Dollar'], ['THB', 'Thai Baht'],
+  ['CNY', 'Chinese Yuan'], ['JPY', 'Japanese Yen'], ['KRW', 'South Korean Won'], ['BRL', 'Brazilian Real'], ['MXN', 'Mexican Peso'],
+];
 
 const PLAN_DISPLAY = {
   // Multiple format support for admin panel responses
@@ -39,27 +52,28 @@ const PLAN_DISPLAY = {
 };
 
 export default function Settings({ subscriptionStatus = 'loading', onLicenseActivated = () => {} }) {
-  const { isAdmin, isElevated, user: currentUser } = useAuth();
-  const [store, setStore] = useState({ name: '', address: '', phone: '', ntn: '', strn: '', province: 'Punjab', receipt_footer: '', receipt_printer: '', logo_base64: null, cash_tax_rate: 0, card_tax_rate: 17, allow_credit: 1, allow_partial_payments: 1, cashier_access: '["ledger"]' });
+  const { isAdmin, can, user: currentUser } = useAuth();
+  const location = useLocation();
+
+  useEffect(() => {
+    if (location.hash !== '#billing') return;
+    const t = setTimeout(() => document.getElementById('billing')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150);
+    return () => clearTimeout(t);
+  }, [location.hash]);
+  const [store, setStore] = useState({ name: '', address: '', phone: '', ntn: '', strn: '', region: '', country: '', receipt_footer: '', receipt_printer: '', logo_base64: null, cash_tax_rate: 0, card_tax_rate: 0, allow_credit: 1, allow_partial_payments: 1, require_shift: 0, currency_code: 'PKR', tax_label: 'Tax', tax_id_label: 'Tax ID', tax_id2_label: 'Reg. No.', invoice_prefix: 'INV-' });
+  const [perms, setPerms] = useState({ manager: [], cashier: [] });
+  const [savingPerms, setSavingPerms] = useState(false);
   const [categories, setCategories] = useState([]);
   const [catInput, setCatInput] = useState('');
   const [printers, setPrinters] = useState([]);
-  const [users, setUsers] = useState([]);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState(null);
   const logoInputRef = useRef(null);
   
-  const [showAddUser, setShowAddUser] = useState(false);
-  const [editingUser, setEditingUser] = useState(null);
-  const [userForm, setUserForm] = useState({ name: '', pin: '', role: 'cashier' });
 
   // Category delete confirmation state
   const [catToDelete, setCatToDelete] = useState(null);
 
-  // Delete user modal state
-  const [userToDelete, setUserToDelete] = useState(null);
-  const [deleteAdminPin, setDeleteAdminPin] = useState('');
-  const [deleting, setDeleting] = useState(false);
 
   // Reset transactions modal state
 
@@ -98,103 +112,67 @@ export default function Settings({ subscriptionStatus = 'loading', onLicenseActi
   const [appVersion, setAppVersion] = useState('');
   const [updateStatus, setUpdateStatus] = useState({ status: 'idle', version: null, percent: 0, error: null });
 
-  const loadCategories = () => {
-    window.api?.posGetCategories?.().then(r => { if (r?.success) setCategories(r.categories); });
-  };
+const loadLicenseInfo = async () => {
+    setLoadingLicense(true);
+    try {
+      // Get license status from main process via IPC
+      // The main process keeps licenseStatus in memory after validation
+      const status = await window.api?.cloudGetStatus?.();
 
-  useEffect(() => {
-    if (window.api?.getStoreSettings) window.api.getStoreSettings().then(s => { if (s) setStore(prev => ({ ...prev, ...s })); });
-    if (window.api?.authGetUsers) window.api.authGetUsers().then(r => { if (r.success) setUsers(r.users); });
-    if (window.api?.getPrinters) window.api.getPrinters().then(list => setPrinters(list || []));
-    loadCategories();
-    window.api?.appGetVersion?.().then(v => { if (v) setAppVersion(v); });
+      console.log('[Settings] License status from main process:', status);
 
-    // Poll update status while on this page
-    const pollUpdate = setInterval(() => {
-      window.api?.appGetUpdateStatus?.().then(s => { if (s) setUpdateStatus(s); });
-    }, 1500);
-    return () => clearInterval(pollUpdate);
+      console.log('[Settings] License condition check:', {
+        'status?.active': status?.active,
+        'status?.isSuspended': status?.isSuspended,
+        'status?.isRevoked': status?.isRevoked,
+        'result': status?.active || status?.isSuspended || status?.isRevoked
+      });
 
-    // Load license info with proper error handling
-    const loadLicenseInfo = async () => {
-      setLoadingLicense(true);
-      try {
-        // Get license status from main process via IPC
-        // The main process keeps licenseStatus in memory after validation
-        const status = await window.api?.cloudGetStatus?.();
+      if (status?.active || status?.isSuspended || status?.isRevoked) {
+        console.log('[Settings] ✅ SHOWING LICENSE INFO (condition passed)');
+        // Show license info for: active, suspended, or revoked licenses
+        const fullKey = status.key || '';
+        const lastChars = fullKey ? fullKey.slice(-4) : '****';
+        const planId = status.plan ? String(status.plan).toLowerCase().trim() : 'unknown';
+        const planName = status.planName || PLAN_DISPLAY[planId]?.name || 'Unknown Plan';
+        const daysRemaining = typeof status.daysRemaining === 'number' ? status.daysRemaining : 0;
+        const expiresAt = status.expiresAt || null;
+        const paymentStatus = status.paymentStatus || 'active';
+        const daysUntilSuspension = status.daysUntilSuspension || null;
+        const isCloudBackupEnabled = status.requires_cloud_backup === true;
 
-        console.log('[Settings] License status from main process:', status);
-
-        console.log('[Settings] License condition check:', {
-          'status?.active': status?.active,
-          'status?.isSuspended': status?.isSuspended,
-          'status?.isRevoked': status?.isRevoked,
-          'result': status?.active || status?.isSuspended || status?.isRevoked
+        setLicenseInfo({
+          keyLastChars: lastChars,
+          fullKey: fullKey,
+          plan: planId,
+          planName: planName,
+          daysRemaining: daysRemaining,
+          expiresAt: expiresAt,
+          paymentStatus: paymentStatus,
+          daysUntilSuspension: daysUntilSuspension,
+          active: status.active || false,
+          isSuspended: status.isSuspended || false,
+          isRevoked: status.isRevoked || false
         });
 
-        if (status?.active || status?.isSuspended || status?.isRevoked) {
-          console.log('[Settings] ✅ SHOWING LICENSE INFO (condition passed)');
-          // Show license info for: active, suspended, or revoked licenses
-          const fullKey = status.key || '';
-          const lastChars = fullKey ? fullKey.slice(-4) : '****';
-          const planId = status.plan ? String(status.plan).toLowerCase().trim() : 'unknown';
-          const planName = status.planName || PLAN_DISPLAY[planId]?.name || 'Unknown Plan';
-          const daysRemaining = typeof status.daysRemaining === 'number' ? status.daysRemaining : 0;
-          const expiresAt = status.expiresAt || null;
-          const paymentStatus = status.paymentStatus || 'active';
-          const daysUntilSuspension = status.daysUntilSuspension || null;
-          const isCloudBackupEnabled = status.requires_cloud_backup === true;
+        setCloudBackupEnabled(isCloudBackupEnabled);
 
-          setLicenseInfo({
-            keyLastChars: lastChars,
-            fullKey: fullKey,
-            plan: planId,
-            planName: planName,
-            daysRemaining: daysRemaining,
-            expiresAt: expiresAt,
-            paymentStatus: paymentStatus,
-            daysUntilSuspension: daysUntilSuspension,
-            active: status.active || false,
-            isSuspended: status.isSuspended || false,
-            isRevoked: status.isRevoked || false
-          });
-
-          setCloudBackupEnabled(isCloudBackupEnabled);
-
-          console.log('[Settings] License info updated:', {
-            planId,
-            planName,
-            active: status.active,
-            suspended: status.isSuspended,
-            revoked: status.isRevoked,
-            daysRemaining,
-            expiresAt
-          });
-        } else {
-          // No license or invalid license
-          setLicenseInfo({
-            keyLastChars: '****',
-            fullKey: '',
-            plan: 'unknown',
-            planName: 'No Active License',
-            daysRemaining: 0,
-            expiresAt: null,
-            paymentStatus: 'inactive',
-            daysUntilSuspension: null,
-            active: false,
-            isSuspended: false,
-            isRevoked: false
-          });
-          setCloudBackupEnabled(false);
-          console.log('[Settings] No license found');
-        }
-      } catch (err) {
-        console.error('[Settings] Failed to load license info:', err);
+        console.log('[Settings] License info updated:', {
+          planId,
+          planName,
+          active: status.active,
+          suspended: status.isSuspended,
+          revoked: status.isRevoked,
+          daysRemaining,
+          expiresAt
+        });
+      } else {
+        // No license or invalid license
         setLicenseInfo({
           keyLastChars: '****',
           fullKey: '',
           plan: 'unknown',
-          planName: 'Unknown',
+          planName: 'No Active License',
           daysRemaining: 0,
           expiresAt: null,
           paymentStatus: 'inactive',
@@ -203,12 +181,53 @@ export default function Settings({ subscriptionStatus = 'loading', onLicenseActi
           isSuspended: false,
           isRevoked: false
         });
-      } finally {
-        setLoadingLicense(false);
+        setCloudBackupEnabled(false);
+        console.log('[Settings] No license found');
       }
-    };
+    } catch (err) {
+      console.error('[Settings] Failed to load license info:', err);
+      setLicenseInfo({
+        keyLastChars: '****',
+        fullKey: '',
+        plan: 'unknown',
+        planName: 'Unknown',
+        daysRemaining: 0,
+        expiresAt: null,
+        paymentStatus: 'inactive',
+        daysUntilSuspension: null,
+        active: false,
+        isSuspended: false,
+        isRevoked: false
+      });
+    } finally {
+      setLoadingLicense(false);
+    }
+  };
+
+  const loadCategories = () => {
+    window.api?.posGetCategories?.().then(r => { if (r?.success) setCategories(r.categories); });
+  };
+
+  useEffect(() => {
+    if (window.api?.getStoreSettings) window.api.getStoreSettings().then(s => {
+      if (!s) return;
+      setStore(prev => ({ ...prev, ...s, region: s.region ?? s.province ?? '' }));
+      try {
+        const parsed = JSON.parse(s.role_permissions || '');
+        if (parsed?.manager && parsed?.cashier) setPerms(parsed);
+      } catch (e) {}
+    });
+    if (window.api?.getPrinters) window.api.getPrinters().then(list => setPrinters(list || []));
+    loadCategories();
+    window.api?.appGetVersion?.().then(v => { if (v) setAppVersion(v); });
+
+    // Poll update status while on this page
+    const pollUpdate = setInterval(() => {
+      window.api?.appGetUpdateStatus?.().then(s => { if (s) setUpdateStatus(s); });
+    }, 1500);
 
     loadLicenseInfo();
+    return () => clearInterval(pollUpdate);
   }, []);
 
   const handleSaveStore = async () => {
@@ -243,32 +262,12 @@ export default function Settings({ subscriptionStatus = 'loading', onLicenseActi
       if (res?.active) {
         setLicenseKey('');
         setToast({ type: 'success', message: 'License activated successfully!' });
-
-        // Extract and display all license info
-        const keyLastChars = res.key ? res.key.slice(-4) : '****';
-        const plan = res.plan && res.plan !== 'Unknown' ? res.plan : 'Unknown';
-        const daysRemaining = typeof res.daysRemaining === 'number' ? res.daysRemaining : 0;
-        const expiresAt = res.expiresAt || null;
-
-        setLicenseInfo({
-          keyLastChars,
-          plan,
-          daysRemaining,
-          expiresAt
-        });
-
-        // Update cloud backup status
-        setCloudBackupEnabled(!!res.requires_cloud_backup);
-
-        console.log('[Settings] License activated with info:', {
-          plan,
-          daysRemaining,
-          cloudBackup: !!res.requires_cloud_backup
-        });
-
+        await loadLicenseInfo();
         onLicenseActivated();
       } else {
-        const errorMsg = res?.message || 'Failed to activate license';
+        const errorMsg = res?.isDeviceMismatch
+          ? 'This key is already activated on another computer. Contact support to transfer it.'
+          : (res?.message || 'Failed to activate license');
         console.error('[Settings] Activation failed:', errorMsg);
         setToast({ type: 'error', message: errorMsg });
       }
@@ -301,59 +300,6 @@ export default function Settings({ subscriptionStatus = 'loading', onLicenseActi
     const res = await window.api.posRemoveCategory({ name });
     if (res?.success) loadCategories();
     else setToast({ type: 'error', message: res?.error || 'Failed to remove category' });
-  };
-
-  const handleAddUser = async () => {
-    if (!userForm.name || userForm.pin.length < 4) { setToast({ type: 'error', message: 'Name and 4+ digit PIN required' }); return; }
-    const res = await window.api.authCreateUser(userForm);
-    if (res?.success) {
-      setToast({ type: 'success', message: `User ${userForm.name} created!` });
-      setUserForm({ name: '', pin: '', role: 'cashier' }); setShowAddUser(false);
-      const r = await window.api.authGetUsers(); if (r.success) setUsers(r.users);
-    } else setToast({ type: 'error', message: res?.error || 'Failed' });
-  };
-
-  const handleUpdateUser = async () => {
-    if (!userForm.name) { setToast({ type: 'error', message: 'Name is required' }); return; }
-    const res = await window.api.authUpdateUser({ userId: editingUser.id, ...userForm });
-    if (res?.success) {
-      setToast({ type: 'success', message: `User ${userForm.name} updated!` });
-      setEditingUser(null); setUserForm({ name: '', pin: '', role: 'cashier' });
-      const r = await window.api.authGetUsers(); if (r.success) setUsers(r.users);
-    } else setToast({ type: 'error', message: res?.error || 'Failed' });
-  };
-
-  const openDeleteModal = (user) => {
-    setUserToDelete(user);
-    setDeleteAdminPin('');
-    setDeleting(false);
-  };
-
-  const closeDeleteModal = () => {
-    setUserToDelete(null);
-    setDeleteAdminPin('');
-    setDeleting(false);
-  };
-
-  const handleDeleteUser = async () => {
-    if (!deleteAdminPin) { setToast({ type: 'error', message: 'Admin PIN is required.' }); return; }
-    setDeleting(true);
-    // Verify against the currently logged-in admin's own PIN
-    const verifyRes = await window.api.authLogin({ userId: currentUser.id, pin: deleteAdminPin });
-    if (!verifyRes?.success) {
-      setToast({ type: 'error', message: 'Invalid Admin PIN.' });
-      setDeleting(false);
-      return;
-    }
-    const res = await window.api.authDeleteUser({ userId: userToDelete.id });
-    if (res?.success) {
-      setToast({ type: 'success', message: `${userToDelete.name} has been removed.` });
-      closeDeleteModal();
-      const r = await window.api.authGetUsers(); if (r.success) setUsers(r.users);
-    } else {
-      setToast({ type: 'error', message: res?.error || 'Failed to delete user.' });
-      setDeleting(false);
-    }
   };
 
   const handleExportCatalog = async () => {
@@ -496,20 +442,28 @@ export default function Settings({ subscriptionStatus = 'loading', onLicenseActi
     }
   };
 
-  if (!isElevated) {  // Admins and managers can access Settings; cashiers cannot
+  if (!can('settings')) {
     return <Navigate to="/" replace />;
   }
 
-  const cashierModules = (() => {
-    try { return JSON.parse(store.cashier_access || '["ledger"]'); }
-    catch { return ['ledger']; }
-  })();
+  const togglePerm = (role, key) => {
+    setPerms(p => {
+      const list = p[role] || [];
+      return { ...p, [role]: list.includes(key) ? list.filter(k => k !== key) : [...list, key] };
+    });
+  };
 
-  const toggleModule = (mod) => {
-    const updated = cashierModules.includes(mod)
-      ? cashierModules.filter(m => m !== mod)
-      : [...cashierModules, mod];
-    setStore(s => ({ ...s, cashier_access: JSON.stringify(updated) }));
+  const handleSavePermissions = async () => {
+    setSavingPerms(true);
+    const res = await window.api.saveRolePermissions({ userId: currentUser.id, permissions: perms });
+    setSavingPerms(false);
+    if (res?.success) {
+      setPerms(res.permissions);
+      setToast({ type: 'success', message: 'Roles & access saved. Changes apply immediately.' });
+      window.dispatchEvent(new CustomEvent('store-settings-changed'));
+    } else {
+      setToast({ type: 'error', message: res?.error || 'Failed to save permissions' });
+    }
   };
 
   const inputClass = "w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-slate-200 focus:border-indigo-500 focus:outline-none transition-colors";
@@ -520,7 +474,7 @@ export default function Settings({ subscriptionStatus = 'loading', onLicenseActi
       
       <div className="mb-8">
         <h1 className="text-2xl font-bold text-white flex items-center gap-2"><SettingsIcon className="w-6 h-6 text-brand-500" /> Settings</h1>
-        <p className="text-slate-400 text-sm">{isAdmin ? 'Manage store configuration and users' : 'View store settings and manage products'}</p>
+        <p className="text-slate-400 text-sm">{isAdmin ? 'Store configuration, roles & access, license and updates' : 'Store configuration'}</p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 max-w-5xl mb-8">
@@ -553,7 +507,7 @@ export default function Settings({ subscriptionStatus = 'loading', onLicenseActi
                       Remove Logo
                     </button>
                   )}
-                  <p className="text-[10px] text-slate-600">PNG or JPG, max 500 KB. Appears in the sidebar.</p>
+                  <p className="text-[10px] text-slate-600">PNG or JPG, max 5 MB. Appears in the sidebar.</p>
                 </div>
               </div>
             </div>
@@ -562,15 +516,13 @@ export default function Settings({ subscriptionStatus = 'loading', onLicenseActi
             <div><label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">Address</label><input type="text" value={store.address || ''} onChange={e => setStore({...store, address: e.target.value})} className={inputClass} /></div>
             <div className="grid grid-cols-2 gap-4">
               <div><label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">Phone</label><input type="text" value={store.phone || ''} onChange={e => setStore({...store, phone: e.target.value})} className={inputClass} /></div>
-              <div><label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">Province</label>
-                <select value={store.province || 'Punjab'} onChange={e => setStore({...store, province: e.target.value})} className={inputClass}>
-                  <option>Punjab</option><option>Sindh</option><option>KPK</option><option>Balochistan</option><option>ICT</option>
-                </select>
+              <div><label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">State / Province / Region</label>
+                <input type="text" value={store.region || ''} onChange={e => setStore({...store, region: e.target.value})} className={inputClass} />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4">
-              <div><label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">NTN Number</label><input type="text" value={store.ntn || ''} onChange={e => setStore({...store, ntn: e.target.value})} className={inputClass} /></div>
-              <div><label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">STRN Number</label><input type="text" value={store.strn || ''} onChange={e => setStore({...store, strn: e.target.value})} className={inputClass} /></div>
+              <div><label className="block text-xs font-bold text-slate-500 uppercase mb-1.5 truncate">{store.tax_id_label || 'Tax ID'}</label><input type="text" value={store.ntn || ''} onChange={e => setStore({...store, ntn: e.target.value})} className={inputClass} /></div>
+              <div><label className="block text-xs font-bold text-slate-500 uppercase mb-1.5 truncate">{store.tax_id2_label || 'Reg. No.'}</label><input type="text" value={store.strn || ''} onChange={e => setStore({...store, strn: e.target.value})} className={inputClass} /></div>
             </div>
             <div><label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">Receipt Footer</label>
               <textarea value={store.receipt_footer || ''} onChange={e => setStore({...store, receipt_footer: e.target.value})} rows={2} className={inputClass} placeholder="Thank you for shopping!" />
@@ -593,81 +545,20 @@ export default function Settings({ subscriptionStatus = 'loading', onLicenseActi
               </select>
               <p className="text-[10px] text-slate-500 mt-1.5">Select your thermal receipt printer to enable silent printing. Leave blank to pick a printer manually each time.</p>
             </div>
-            {isAdmin ? (
-              <button onClick={handleSaveStore} disabled={saving} className="w-full bg-brand-600 hover:bg-brand-500 text-white py-3 rounded-xl font-bold flex items-center justify-center gap-2 transition-all disabled:opacity-50">
-                <Save className="w-4 h-4" /> {saving ? 'Saving...' : 'Save Settings'}
-              </button>
-            ) : (
-              <div className="flex items-center gap-2 px-4 py-3 bg-amber-500/10 border border-amber-500/20 rounded-xl">
-                <Briefcase className="w-4 h-4 text-amber-400 shrink-0" />
-                <p className="text-xs text-amber-300">Manager view — only admins can edit store settings.</p>
-              </div>
-            )}
+            <button onClick={handleSaveStore} disabled={saving} className="w-full bg-brand-600 hover:bg-brand-500 text-white py-3 rounded-xl font-bold flex items-center justify-center gap-2 transition-all disabled:opacity-50">
+              <Save className="w-4 h-4" /> {saving ? 'Saving...' : 'Save Settings'}
+            </button>
           </div>
         </div>
 
         {/* User Management & System Tools — admin only */}
         {isAdmin && <div className="space-y-8">
           <div className="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-6">
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-sm font-bold text-indigo-400 uppercase tracking-widest flex items-center gap-2"><Users className="w-4 h-4" /> User Management</h2>
-              {!showAddUser && !editingUser && (
-                <button onClick={() => { setShowAddUser(true); setUserForm({ name: '', pin: '', role: 'cashier' }); }} className="text-[10px] bg-brand-600 hover:bg-brand-500 text-white px-3 py-1.5 rounded-lg font-bold flex items-center gap-1 uppercase tracking-wider transition-all"><Plus className="w-3 h-3" /> Add User</button>
-              )}
-            </div>
-
-            {(showAddUser || editingUser) && (
-              <div className="bg-slate-900 border border-indigo-500/30 rounded-xl p-4 mb-6 space-y-3 animate-in slide-in-from-top-2 duration-200">
-                <p className="text-[10px] font-bold text-indigo-400 uppercase tracking-widest mb-1">{editingUser ? 'Edit User' : 'New User Details'}</p>
-                <input type="text" placeholder="Full Name" value={userForm.name} onChange={e => setUserForm({...userForm, name: e.target.value})} className={inputClass} />
-                <input type="password" placeholder={editingUser ? "New PIN (leave blank to keep current)" : "PIN (4+ digits)"} value={userForm.pin} onChange={e => setUserForm({...userForm, pin: e.target.value.replace(/\D/g, '')})} maxLength={8} className={inputClass + ' font-mono'} />
-                <select value={userForm.role} onChange={e => setUserForm({...userForm, role: e.target.value})} className={inputClass}>
-                  <option value="cashier">Cashier</option><option value="manager">Manager</option><option value="admin">Admin</option>
-                </select>
-                <div className="flex gap-2">
-                  <button onClick={editingUser ? handleUpdateUser : handleAddUser} className="flex-1 bg-indigo-600 hover:bg-indigo-500 text-white py-2.5 rounded-lg font-bold text-xs uppercase tracking-widest transition-all">
-                    {editingUser ? 'Update User' : 'Create User'}
-                  </button>
-                  <button onClick={() => { setShowAddUser(false); setEditingUser(null); setUserForm({ name: '', pin: '', role: 'cashier' }); }} className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-400 rounded-lg text-xs font-bold uppercase tracking-widest transition-all">Cancel</button>
-                </div>
-              </div>
-            )}
-
-            <div className="space-y-2">
-              {users.map(u => (
-                <div key={u.id} className="flex items-center justify-between bg-slate-900/50 border border-slate-700/50 rounded-xl p-3.5 group hover:border-slate-600 transition-all">
-                  <div className="flex items-center gap-3">
-                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${u.role === 'admin' ? 'bg-indigo-500/20 text-indigo-400' : u.role === 'manager' ? 'bg-amber-500/20 text-amber-400' : 'bg-emerald-500/20 text-emerald-400'}`}>
-                      {u.role === 'admin' ? <Shield className="w-4 h-4" /> : u.role === 'manager' ? <Briefcase className="w-4 h-4" /> : <Key className="w-4 h-4" />}
-                    </div>
-                    <div>
-                      <p className="text-sm font-bold text-white leading-tight">{u.name}</p>
-                      <p className="text-[9px] uppercase font-bold text-slate-500 tracking-widest mt-0.5">{u.role}</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-all">
-                    <button
-                      onClick={() => {
-                        setEditingUser(u);
-                        setShowAddUser(false);
-                        setUserForm({ name: u.name, pin: '', role: u.role });
-                      }}
-                      className="p-2 text-slate-500 hover:text-indigo-400 hover:bg-indigo-400/10 rounded-lg transition-all"
-                      title="Edit User"
-                    >
-                      <Edit2 className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={() => openDeleteModal(u)}
-                      className="p-2 text-slate-500 hover:text-red-400 hover:bg-red-400/10 rounded-lg transition-all"
-                      title="Delete User"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
+            <h2 className="text-sm font-bold text-indigo-400 uppercase tracking-widest flex items-center gap-2 mb-3"><Users className="w-4 h-4" /> Users & Logins</h2>
+            <p className="text-xs text-slate-400 mb-4 leading-relaxed">App logins (admin, manager, cashier) are part of each staff member's profile. Add people, give them a login and PIN, or remove access from the Staff page.</p>
+            <Link to="/staff" className="w-full flex items-center justify-center gap-2 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-xs uppercase tracking-widest transition-all">
+              <Users className="w-3.5 h-3.5" /> Open Staff
+            </Link>
           </div>
 
           {/* System Reset Section */}
@@ -687,6 +578,8 @@ export default function Settings({ subscriptionStatus = 'loading', onLicenseActi
             </button>
           </div>
 
+          <BackupPanel />
+
           {/* License Status & Cloud Backup Section */}
           <div className={`rounded-2xl p-6 border ${subscriptionStatus === 'active' ? 'bg-emerald-500/5 border-emerald-500/20' : 'bg-slate-800/50 border-slate-700/50'}`}>
             <h2 className={`text-sm font-bold uppercase tracking-widest flex items-center gap-2 mb-5 ${subscriptionStatus === 'active' ? 'text-emerald-400' : 'text-indigo-400'}`}>
@@ -700,7 +593,7 @@ export default function Settings({ subscriptionStatus = 'loading', onLicenseActi
                 <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
                 <p className="text-sm text-slate-400">Loading license information...</p>
               </div>
-            ) : subscriptionStatus === 'active' ? (
+            ) : (licenseInfo.active || licenseInfo.isSuspended || licenseInfo.isRevoked) ? (
               <div className="space-y-4">
                 <div className="grid grid-cols-2 gap-4 mb-4">
                   <div className={`rounded-xl p-4 border ${
@@ -722,10 +615,10 @@ export default function Settings({ subscriptionStatus = 'loading', onLicenseActi
                        'Inactive'}
                     </p>
                   </div>
-                  <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4">
+                  <div className={`rounded-xl p-4 border ${cloudBackupEnabled ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-slate-700/50 border-slate-600'}`}>
                     <p className="text-xs text-slate-500 font-bold uppercase mb-1">Cloud Backup</p>
-                    <p className="flex items-center gap-2 text-sm font-bold text-amber-400">
-                      <Cloud className="w-4 h-4" /> Coming Soon
+                    <p className={`flex items-center gap-2 text-sm font-bold ${cloudBackupEnabled ? 'text-emerald-400' : 'text-slate-400'}`}>
+                      <Cloud className="w-4 h-4" /> {cloudBackupEnabled ? 'On' : 'Off'}
                     </p>
                   </div>
                 </div>
@@ -762,10 +655,23 @@ export default function Settings({ subscriptionStatus = 'loading', onLicenseActi
                       </div>
                     )}
 
+                    {licenseInfo.deviceName && (
+                      <div>
+                        <p className="text-slate-400 font-bold mb-1 flex items-center gap-1"><Smartphone className="w-3 h-3" /> Activated On</p>
+                        <p className="text-slate-200 text-sm font-bold truncate">{licenseInfo.deviceName}</p>
+                      </div>
+                    )}
+
+                    {licenseInfo.needsVerification && (
+                      <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-3">
+                        <p className="text-amber-300 font-bold text-xs">Offline - showing last verified license{licenseInfo.validatedAt ? ` (${formatDateTime(licenseInfo.validatedAt)})` : ''}</p>
+                      </div>
+                    )}
+
                     {licenseInfo.plan === '7days' && (
                       <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-3">
                         <p className="text-amber-300 font-bold text-xs mb-1">Trial Period</p>
-                        <p className="text-amber-200 text-xs">7 days - Upgrade to monthly plan to continue using BATPOS</p>
+                        <p className="text-amber-200 text-xs">7 days - Upgrade to a paid plan to continue using BATSOS</p>
                       </div>
                     )}
 
@@ -827,7 +733,7 @@ export default function Settings({ subscriptionStatus = 'loading', onLicenseActi
                   {licenseInfo.active && !licenseInfo.isSuspended && !licenseInfo.isRevoked && licenseInfo.daysRemaining !== undefined && licenseInfo.daysRemaining > 7 && (
                     <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-lg p-3">
                       <p className="text-xs text-emerald-300 leading-relaxed">
-                        ✅ Your license is active. Data is stored locally and encrypted. Cloud backup will be available in the future.
+                        ✅ Your license is active. Your data is stored on this computer and backed up automatically every day.
                       </p>
                     </div>
                   )}
@@ -841,7 +747,7 @@ export default function Settings({ subscriptionStatus = 'loading', onLicenseActi
                 <div>
                   <p className="text-sm font-bold text-slate-300">Not Activated</p>
                   <p className="text-xs text-slate-500 mt-1 max-w-[220px] leading-relaxed">
-                    Activate your license to enable cloud backup and store your data safely in the cloud.
+                    Activate your license to start using BATSOS.
                   </p>
                 </div>
                 <input
@@ -864,6 +770,17 @@ export default function Settings({ subscriptionStatus = 'loading', onLicenseActi
           </div>
         </div>}
       </div>
+
+      {/* ── Plan & Billing — admin only ── */}
+      {isAdmin && (
+        <div id="billing" className="max-w-5xl mb-8">
+          <div className="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-6">
+            <h2 className="text-sm font-bold text-indigo-400 uppercase tracking-widest flex items-center gap-2 mb-1"><CreditCard className="w-4 h-4" /> Plan & Billing</h2>
+            <p className="text-xs text-slate-500 mb-6">Your BATSOS plan, invoices and payments. Pay by bank / JazzCash / Easypaisa and upload the payment screenshot here.</p>
+            <PlanBilling onLicenseChanged={() => { loadLicenseInfo(); onLicenseActivated(); }} />
+          </div>
+        </div>
+      )}
 
       {/* ── Categories + Tax Rates Row ── */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 max-w-5xl mb-8">
@@ -971,72 +888,122 @@ export default function Settings({ subscriptionStatus = 'loading', onLicenseActi
         </div>
       </div>
 
-      {/* ── Cashier Access Control — admin only ── */}
-      {isAdmin && <div className="max-w-5xl mb-8">
+      {/* ── Regional & Invoice ── */}
+      <div className="max-w-5xl mb-8">
         <div className="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-6">
-          <h2 className="text-sm font-bold text-indigo-400 uppercase tracking-widest flex items-center gap-2 mb-1"><Shield className="w-4 h-4" /> Cashier Access Control</h2>
-          <p className="text-xs text-slate-500 mb-6">Register is always on for cashiers. Settings is always admin-only. Changes take effect on next cashier login.</p>
-
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-            {/* Credit Purchases toggle */}
-            <div className="bg-slate-900/60 border border-slate-700 rounded-xl p-4">
-              <div className="flex items-center justify-between mb-2">
-                <p className="text-xs font-bold text-white">Credit Sales</p>
-                <button
-                  type="button"
-                  onClick={() => setStore(s => ({ ...s, allow_credit: s.allow_credit ? 0 : 1 }))}
-                  className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold uppercase tracking-widest border transition-all ${store.allow_credit ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400' : 'bg-slate-700 border-slate-600 text-slate-500'}`}
-                >
-                  {store.allow_credit ? <ToggleRight className="w-3.5 h-3.5" /> : <ToggleLeft className="w-3.5 h-3.5" />}
-                  {store.allow_credit ? 'On' : 'Off'}
-                </button>
-              </div>
-              <p className="text-[10px] text-slate-500">Khata / credit payment at checkout.</p>
+          <h2 className="text-sm font-bold text-indigo-400 uppercase tracking-widest flex items-center gap-2 mb-1"><Globe className="w-4 h-4" /> Regional & Invoice</h2>
+          <p className="text-xs text-slate-500 mb-6">Currency, tax naming and invoice numbering used on receipts, reports and exports.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">Currency</label>
+              <select value={store.currency_code || 'PKR'} onChange={e => setStore(s => ({ ...s, currency_code: e.target.value }))} className={inputClass}>
+                {!CURRENCIES.some(([c]) => c === store.currency_code) && store.currency_code && <option value={store.currency_code}>{store.currency_code}</option>}
+                {CURRENCIES.map(([code, name]) => <option key={code} value={code}>{code} - {name}</option>)}
+              </select>
             </div>
-
-            {/* Partial Payments toggle */}
-            <div className="bg-slate-900/60 border border-slate-700 rounded-xl p-4">
-              <div className="flex items-center justify-between mb-2">
-                <p className="text-xs font-bold text-white">Partial Payments</p>
-                <button
-                  type="button"
-                  onClick={() => setStore(s => ({ ...s, allow_partial_payments: s.allow_partial_payments ? 0 : 1 }))}
-                  className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold uppercase tracking-widest border transition-all ${store.allow_partial_payments ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400' : 'bg-slate-700 border-slate-600 text-slate-500'}`}
-                >
-                  {store.allow_partial_payments ? <ToggleRight className="w-3.5 h-3.5" /> : <ToggleLeft className="w-3.5 h-3.5" />}
-                  {store.allow_partial_payments ? 'On' : 'Off'}
-                </button>
-              </div>
-              <p className="text-[10px] text-slate-500">Pay part now, rest later at checkout.</p>
+            <div>
+              <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">Country</label>
+              <input type="text" value={store.country || ''} onChange={e => setStore(s => ({ ...s, country: e.target.value }))} className={inputClass} />
             </div>
-
-            {[
-              { id: 'ledger',    label: 'Ledger',    desc: 'Customer accounts & Khata' },
-              { id: 'inventory', label: 'Inventory', desc: 'Products & stock management' },
-              { id: 'reports',   label: 'Reports',   desc: 'Sales analytics & exports' },
-            ].map(({ id, label, desc }) => {
-              const on = cashierModules.includes(id);
-              return (
-                <div key={id} className="bg-slate-900/60 border border-slate-700 rounded-xl p-4">
-                  <div className="flex items-center justify-between mb-2">
-                    <p className="text-xs font-bold text-white">{label}</p>
-                    <button
-                      type="button"
-                      onClick={() => toggleModule(id)}
-                      className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold uppercase tracking-widest border transition-all ${on ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400' : 'bg-slate-700 border-slate-600 text-slate-500'}`}
-                    >
-                      {on ? <ToggleRight className="w-3.5 h-3.5" /> : <ToggleLeft className="w-3.5 h-3.5" />}
-                      {on ? 'On' : 'Off'}
-                    </button>
-                  </div>
-                  <p className="text-[10px] text-slate-500">{desc}</p>
-                </div>
-              );
-            })}
+            <div>
+              <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">Invoice number prefix</label>
+              <input type="text" maxLength={12} value={store.invoice_prefix ?? ''} onChange={e => setStore(s => ({ ...s, invoice_prefix: e.target.value }))} className={inputClass} placeholder="INV-" />
+              <p className="text-[10px] text-slate-500 mt-1">Next invoice e.g. {(store.invoice_prefix ?? '')}000123. Numbering never restarts.</p>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">Tax name</label>
+              <input type="text" value={store.tax_label || ''} onChange={e => setStore(s => ({ ...s, tax_label: e.target.value }))} className={inputClass} placeholder="GST / VAT / Sales Tax" />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">Tax ID label</label>
+              <input type="text" value={store.tax_id_label || ''} onChange={e => setStore(s => ({ ...s, tax_id_label: e.target.value }))} className={inputClass} placeholder="NTN / VAT No. / GSTIN" />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-500 uppercase mb-1.5">Second ID label</label>
+              <input type="text" value={store.tax_id2_label || ''} onChange={e => setStore(s => ({ ...s, tax_id2_label: e.target.value }))} className={inputClass} placeholder="STRN / Trade licence" />
+            </div>
           </div>
+          <button onClick={handleSaveStore} disabled={saving} className="mt-6 bg-brand-600 hover:bg-brand-500 text-white px-6 py-2.5 rounded-xl font-bold text-xs uppercase tracking-widest flex items-center gap-2 transition-all disabled:opacity-50">
+            <Save className="w-3.5 h-3.5" /> {saving ? 'Saving...' : 'Save Regional Settings'}
+          </button>
+        </div>
+      </div>
 
+      {/* ── Sales Rules + Roles & Access — admin only ── */}
+      {isAdmin && <div className="max-w-5xl mb-8 space-y-8">
+        <div className="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-6">
+          <h2 className="text-sm font-bold text-indigo-400 uppercase tracking-widest flex items-center gap-2 mb-1"><Tag className="w-4 h-4" /> Sales Rules</h2>
+          <p className="text-xs text-slate-500 mb-6">Store-wide checkout options.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+            {[
+              { key: 'allow_credit', title: 'Credit Sales', desc: 'Customers can buy on credit (khata).' },
+              { key: 'allow_partial_payments', title: 'Split Payments', desc: 'Pay part now in cash/card, rest on credit.' },
+              { key: 'require_shift', title: 'Require Shifts', desc: 'Users must open a shift (cash float) before selling.' },
+            ].map(({ key, title, desc }) => (
+              <div key={key} className="bg-slate-900/60 border border-slate-700 rounded-xl p-4">
+                <div className="flex items-center justify-between mb-2">
+                  <p className="text-xs font-bold text-white">{title}</p>
+                  <button
+                    type="button"
+                    onClick={() => setStore(s => ({ ...s, [key]: s[key] ? 0 : 1 }))}
+                    className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold uppercase tracking-widest border transition-all ${store[key] ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400' : 'bg-slate-700 border-slate-600 text-slate-500'}`}
+                  >
+                    {store[key] ? <ToggleRight className="w-3.5 h-3.5" /> : <ToggleLeft className="w-3.5 h-3.5" />}
+                    {store[key] ? 'On' : 'Off'}
+                  </button>
+                </div>
+                <p className="text-[10px] text-slate-500">{desc}</p>
+              </div>
+            ))}
+          </div>
           <button onClick={handleSaveStore} disabled={saving} className="bg-brand-600 hover:bg-brand-500 text-white px-6 py-2.5 rounded-xl font-bold text-xs uppercase tracking-widest flex items-center gap-2 transition-all disabled:opacity-50">
-            <Save className="w-3.5 h-3.5" /> {saving ? 'Saving...' : 'Save Access Settings'}
+            <Save className="w-3.5 h-3.5" /> {saving ? 'Saving...' : 'Save Sales Rules'}
+          </button>
+        </div>
+
+        <div className="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-6">
+          <h2 className="text-sm font-bold text-indigo-400 uppercase tracking-widest flex items-center gap-2 mb-1"><Shield className="w-4 h-4" /> Roles & Access</h2>
+          <p className="text-xs text-slate-500 mb-6">Choose what managers and cashiers can see and do. Admins always have full access. The Register is always available to everyone.</p>
+          {[['Modules', MODULE_PERMISSIONS], ['Actions', ACTION_PERMISSIONS]].map(([group, items]) => (
+            <div key={group} className="mb-6 border border-slate-700/60 rounded-xl overflow-x-auto">
+              <table className="w-full text-sm min-w-[520px]">
+                <thead className="bg-slate-900/60 text-[10px] uppercase text-slate-500">
+                  <tr>
+                    <th className="text-left px-4 py-2">{group}</th>
+                    <th className="px-4 py-2 w-28"><span className="inline-flex items-center gap-1 text-amber-300"><Briefcase className="w-3 h-3" /> Manager</span></th>
+                    <th className="px-4 py-2 w-28"><span className="inline-flex items-center gap-1 text-emerald-300"><Key className="w-3 h-3" /> Cashier</span></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800">
+                  {items.map(item => (
+                    <tr key={item.key}>
+                      <td className="px-4 py-2.5"><p className="text-slate-200 font-medium text-xs">{item.label}</p><p className="text-[10px] text-slate-500">{item.desc}</p></td>
+                      {['manager', 'cashier'].map(role => {
+                        const locked = role === 'cashier' && item.managerOnly;
+                        const on = !locked && (perms[role] || []).includes(item.key);
+                        return (
+                          <td key={role} className="px-4 py-2.5 text-center">
+                            <button
+                              type="button"
+                              disabled={locked}
+                              onClick={() => togglePerm(role, item.key)}
+                              title={locked ? 'Not available for cashiers' : ''}
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold uppercase tracking-widest border transition-all disabled:opacity-30 disabled:cursor-not-allowed ${on ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400' : 'bg-slate-700 border-slate-600 text-slate-500'}`}
+                            >
+                              {on ? <ToggleRight className="w-3.5 h-3.5" /> : <ToggleLeft className="w-3.5 h-3.5" />}
+                              {on ? 'On' : 'Off'}
+                            </button>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ))}
+          <button onClick={handleSavePermissions} disabled={savingPerms} className="bg-brand-600 hover:bg-brand-500 text-white px-6 py-2.5 rounded-xl font-bold text-xs uppercase tracking-widest flex items-center gap-2 transition-all disabled:opacity-50">
+            <Save className="w-3.5 h-3.5" /> {savingPerms ? 'Saving...' : 'Save Roles & Access'}
           </button>
         </div>
       </div>}
@@ -1045,7 +1012,7 @@ export default function Settings({ subscriptionStatus = 'loading', onLicenseActi
       <div className="max-w-5xl mb-8">
         <div className="bg-slate-800/50 border border-slate-700/50 rounded-2xl p-6">
           <h2 className="text-sm font-bold text-indigo-400 uppercase tracking-widest flex items-center gap-2 mb-1"><PackageOpen className="w-4 h-4" /> Product Catalog</h2>
-          <p className="text-xs text-slate-500 mb-6">Export your products from this store and import them into another BATPOS installation. Existing products are never overwritten.</p>
+          <p className="text-xs text-slate-500 mb-6">Export your products from this store and import them into another BATSOS installation. Existing products are never overwritten.</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="bg-slate-900/60 border border-slate-700 rounded-xl p-5">
               <div className="flex items-center gap-3 mb-3">
@@ -1099,7 +1066,14 @@ export default function Settings({ subscriptionStatus = 'loading', onLicenseActi
             <h2 className="text-sm font-bold text-indigo-400 uppercase tracking-widest flex items-center gap-2"><Zap className="w-4 h-4" /> Software Updates</h2>
             {appVersion && <span className="text-xs text-slate-500 font-mono">v{appVersion}</span>}
           </div>
-          <p className="text-xs text-slate-500 mb-6">Updates replace only the app files. Your products, sales, and settings are never touched.</p>
+          <p className="text-xs text-slate-500 mb-1">BATSOS checks for updates automatically when it starts and every 4 hours, and lets you know when a new version is ready. Updates replace only the app files - your products, sales and settings are never touched.</p>
+          <p className="text-[10px] text-slate-600 mb-6">{updateStatus.lastCheckedAt ? `Last checked: ${formatDateTime(updateStatus.lastCheckedAt)}` : 'Not checked yet this session.'}</p>
+          {updateStatus.notes && ['available', 'downloading', 'downloaded'].includes(updateStatus.status) && (
+            <div className="mb-4 bg-slate-900/60 border border-slate-700 rounded-xl p-3">
+              <p className="text-[10px] uppercase font-bold text-slate-500 mb-1">What's new{updateStatus.mandatory ? ' - required update' : ''}</p>
+              <p className="text-xs text-slate-300 whitespace-pre-line">{updateStatus.notes}</p>
+            </div>
+          )}
 
           <div className="flex items-center gap-4 flex-wrap">
             {/* Idle / not-available */}
@@ -1114,7 +1088,7 @@ export default function Settings({ subscriptionStatus = 'loading', onLicenseActi
                   onClick={handleCheckUpdate}
                   className="flex items-center gap-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-xs uppercase tracking-widest transition-all"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" /> Check for Updates
+                  <RefreshCw className="w-3.5 h-3.5" /> Check Now
                 </button>
               </>
             )}
@@ -1193,67 +1167,6 @@ export default function Settings({ subscriptionStatus = 'loading', onLicenseActi
           </div>
         </div>
       </div>
-
-      {/* ── Delete User Confirmation Modal ── */}
-      {userToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-          <div className="w-full max-w-sm bg-slate-900 border border-red-500/30 rounded-2xl shadow-2xl overflow-hidden">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-800 bg-red-500/5">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-red-500/20 flex items-center justify-center">
-                  <Trash2 className="w-4 h-4 text-red-400" />
-                </div>
-                <div>
-                  <p className="text-sm font-bold text-white">Remove User</p>
-                  <p className="text-[10px] text-red-400 font-bold uppercase tracking-widest">Admin Confirmation Required</p>
-                </div>
-              </div>
-              <button onClick={closeDeleteModal} className="text-slate-500 hover:text-white p-1 transition-colors">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-6 space-y-5">
-              <div className="bg-slate-800/60 border border-slate-700 rounded-xl p-4">
-                <p className="text-xs text-slate-400 mb-1">User to be removed:</p>
-                <p className="text-base font-bold text-white">{userToDelete.name}</p>
-                <p className="text-[10px] uppercase font-bold text-slate-500 tracking-widest mt-0.5">{userToDelete.role}</p>
-                <p className="text-[11px] text-slate-500 mt-2 leading-relaxed">Past transactions will remain linked to this account. The user will no longer be able to log in.</p>
-              </div>
-
-              <div>
-                <p className="text-[10px] text-slate-500 uppercase tracking-widest font-bold mb-3">Enter Admin PIN to confirm</p>
-                <div className="flex justify-center gap-3 mb-4">
-                  {[...Array(Math.max(deleteAdminPin.length, 4))].map((_, i) => (
-                    <div key={i} className={`w-3.5 h-3.5 rounded-full border-2 transition-all ${deleteAdminPin.length > i ? 'bg-red-500 border-red-500' : 'border-slate-600'}`} />
-                  ))}
-                </div>
-                <div className="grid grid-cols-3 gap-3 max-w-[200px] mx-auto">
-                  {[1,2,3,4,5,6,7,8,9].map(n => (
-                    <button key={n} onClick={() => setDeleteAdminPin(p => p.length < 8 ? p + String(n) : p)}
-                      className="h-11 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-lg transition-colors border border-slate-700">
-                      {n}
-                    </button>
-                  ))}
-                  <button onClick={() => setDeleteAdminPin('')} className="h-11 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-500 font-bold text-xs uppercase tracking-tighter transition-colors border border-slate-700">Clear</button>
-                  <button onClick={() => setDeleteAdminPin(p => p.length < 8 ? p + '0' : p)} className="h-11 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-lg transition-colors border border-slate-700">0</button>
-                  <button onClick={() => setDeleteAdminPin(p => p.slice(0, -1))} className="h-11 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 transition-colors border border-slate-700 flex items-center justify-center">
-                    <Delete className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex gap-3">
-                <button onClick={closeDeleteModal} disabled={deleting} className="flex-1 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-bold text-xs uppercase tracking-widest transition-all disabled:opacity-50">Cancel</button>
-                <button onClick={handleDeleteUser} disabled={deleting || !deleteAdminPin}
-                  className="flex-1 py-2.5 bg-red-600 hover:bg-red-500 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-xl font-bold text-xs uppercase tracking-widest transition-all flex items-center justify-center gap-2">
-                  {deleting ? <><div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" /> Removing...</> : <><Trash2 className="w-3.5 h-3.5" /> Remove User</>}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* ── Reset Confirmation Modal ── */}
       {showResetModal && (

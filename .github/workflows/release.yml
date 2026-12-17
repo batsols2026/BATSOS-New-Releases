@@ -1,0 +1,77 @@
+# Builds the BATSOS installers on GitHub's free machines:
+#   Windows (.exe) and macOS (.dmg for Apple Silicon and Intel).
+# Run it from GitHub > Actions > "Release installers" > Run workflow, or push a tag like v3.0.1.
+#
+# The installers are always attached to the workflow run (Artifacts).
+# If the repo secret RELEASES_TOKEN exists (fine-grained token, Contents: Read and write
+# on the release repo only), they are also published to the public release repo
+# named in package.json > build.publish.
+name: Release installers
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: --win nsis
+          - os: macos-latest
+            target: --mac
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run create-icon
+      - run: npm run build:renderer
+      - run: npx electron-builder ${{ matrix.target }} --publish never
+        env:
+          # Unsigned macOS build (no paid Apple developer account)
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.os }}
+          if-no-files-found: error
+          path: |
+            dist-electron/*.exe
+            dist-electron/*.dmg
+            dist-electron/*.blockmap
+            dist-electron/latest*.yml
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish to the release repo
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          ls -la dist
+          if [ -z "$GH_TOKEN" ]; then
+            echo "RELEASES_TOKEN is not set - the installers are attached to this run as artifacts."
+            exit 0
+          fi
+          VERSION=$(node -p "require('./package.json').version")
+          REPO=$(node -p "const p=require('./package.json').build.publish; p.owner + '/' + p.repo")
+          if gh release view "v$VERSION" --repo "$REPO" > /dev/null 2>&1; then
+            gh release upload "v$VERSION" dist/* --repo "$REPO" --clobber
+          else
+            gh release create "v$VERSION" dist/* --repo "$REPO" --title "BATSOS $VERSION" --notes "BATSOS $VERSION"
+          fi

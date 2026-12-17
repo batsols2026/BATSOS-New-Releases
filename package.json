@@ -1,7 +1,7 @@
 {
   "name": "batpos-v2",
-  "version": "2.0.0",
-  "description": "BATPOS — Offline Clothing Retail System for Pakistan Market",
+  "version": "3.0.0",
+  "description": "BATSOS - Shop Operating System: sales, inventory, customers, suppliers, staff and reports for any shop",
   "main": "src/main/main.js",
   "scripts": {
     "dev:renderer": "vite --port 5173",
@@ -10,38 +10,39 @@
     "build:electron": "npm run build:renderer && electron-builder",
     "create-icon": "node scripts/create-icon.js",
     "build:installer": "npm run create-icon && npm run build:renderer && electron-builder --win nsis",
-    "build:publish": "npm run create-icon && npm run build:renderer && electron-builder --win nsis --publish always",
-    "build:mac": "npm run build:renderer && electron-builder --mac",
+    "build:mac": "npm run create-icon && npm run build:renderer && electron-builder --mac",
     "preview": "vite preview",
-    "clean": "npx rimraf dist dist-electron"
+    "test": "node tests/run.js",
+    "clean": "npx rimraf dist dist-electron",
+    "release": "npm run create-icon && npm run build:renderer && electron-builder --win nsis --publish always",
+    "release:mac": "npm run create-icon && npm run build:renderer && electron-builder --mac --publish always"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
-    "better-sqlite3": "^12.10.0",
+    "better-sqlite3": "^13.2.0",
     "chart.js": "^4.4.2",
     "electron-updater": "^6.8.9",
     "lucide-react": "^1.8.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-router-dom": "^7.14.1"
+    "react-router-dom": "^7.18.8"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.2.1",
     "autoprefixer": "^10.4.19",
     "concurrently": "^8.2.2",
     "cross-env": "^10.1.0",
-    "electron": "^29.0.1",
+    "electron": "^45.8.1",
     "electron-builder": "^26.8.1",
-    "electron-rebuild": "^3.2.9",
     "postcss": "^8.4.38",
     "tailwindcss": "^3.4.3",
     "vite": "^5.4.0",
     "wait-on": "^7.2.0"
   },
-  "author": "BATPOS",
+  "author": "BATSOLS",
   "build": {
     "appId": "com.batpos.pos",
-    "productName": "BATPOS",
+    "productName": "BATSOS",
     "directories": {
       "output": "dist-electron"
     },
@@ -56,8 +57,13 @@
       "!node_modules/**/__tests__/**",
       "!node_modules/**/docs/**",
       "!node_modules/**/example/**",
-      "!node_modules/**/examples/**"
+      "!node_modules/**/examples/**",
+      "!node_modules/better-sqlite3/deps/**",
+      "!node_modules/better-sqlite3/src/**",
+      "!node_modules/better-sqlite3/build/**",
+      "!node_modules/better-sqlite3/prebuilds/linux*"
     ],
+    "npmRebuild": false,
     "win": {
       "target": "nsis",
       "compression": "maximum",
@@ -70,7 +76,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "BATPOS"
+      "shortcutName": "BATSOS"
     },
     "mac": {
       "target": [
@@ -84,16 +90,26 @@
       ],
       "icon": "build/icon.png",
       "category": "public.app-category.business",
-      "identity": null
+      "identity": null,
+      "artifactName": "BATSOS-${version}-${arch}.${ext}"
     },
     "dmg": {
-      "title": "BATPOS Installer"
+      "title": "BATSOS Installer"
     },
     "publish": {
       "provider": "github",
-      "owner": "badar2005",
-      "repo": "BATPOS-REPO",
-      "private": true
+      "owner": "batsols2026",
+      "repo": "BATSOS-New-Releases",
+      "releaseType": "release"
+    },
+    "artifactName": "BATSOS-Setup-${version}.${ext}",
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableCookieEncryption": true,
+      "onlyLoadAppFromAsar": true,
+      "enableEmbeddedAsarIntegrityValidation": true
     }
   }
 }

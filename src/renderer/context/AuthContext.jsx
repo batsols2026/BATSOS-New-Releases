@@ -4,12 +4,31 @@ const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(false);
+  const [rolePermissions, setRolePermissions] = useState({ manager: [], cashier: [] });
 
-  // Clear any legacy persisted session so the app always launches at the login screen.
+  // Always start at the login screen: clear any legacy persisted user and any main-process session left by a reload.
   useEffect(() => {
     localStorage.removeItem('vf_auth_user');
+    window.api?.authLogout?.();
   }, []);
+
+  const loadPermissions = useCallback(() => {
+    window.api?.getStoreSettings?.().then(s => {
+      try {
+        const parsed = JSON.parse(s?.role_permissions || '');
+        if (parsed && Array.isArray(parsed.manager) && Array.isArray(parsed.cashier)) setRolePermissions(parsed);
+      } catch (e) {
+        // keep previous permissions
+      }
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    loadPermissions();
+    window.addEventListener('store-settings-changed', loadPermissions);
+    return () => window.removeEventListener('store-settings-changed', loadPermissions);
+  }, [user, loadPermissions]);
 
   const login = useCallback(async (userId, pin) => {
     if (!window.api?.authLogin) return { success: false, error: 'API not available' };
@@ -21,25 +40,31 @@ export function AuthProvider({ children }) {
     return res;
   }, []);
 
-  const logout = () => {
+  const logout = useCallback(() => {
     setUser(null);
-  };
+    window.api?.authLogout?.();
+  }, []);
+
+  const can = useCallback((key) => {
+    if (!user) return false;
+    if (user.role === 'admin') return true;
+    return (rolePermissions[user.role] || []).includes(key);
+  }, [user, rolePermissions]);
 
   const value = {
     user,
     role: user?.role,
     isAdmin: user?.role === 'admin',
     isManager: user?.role === 'manager',
-    // convenience: manager has elevated access — all modules — but not store settings or user mgmt
     isElevated: user?.role === 'admin' || user?.role === 'manager',
+    can,
     login,
     logout,
-    loading
   };
 
   return (
     <AuthContext.Provider value={value}>
-      {!loading && children}
+      {children}
     </AuthContext.Provider>
   );
 }

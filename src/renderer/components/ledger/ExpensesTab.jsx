@@ -22,11 +22,11 @@ export default function ExpensesTab() {
 
     if (window.api?.posGetCashFlowEntries) {
       const res = await window.api.posGetCashFlowEntries(params);
-      if (Array.isArray(res)) setEntries(res);
+      if (res?.success) setEntries(res.data);
     }
     if (window.api?.posGetCashFlowSummary) {
       const res = await window.api.posGetCashFlowSummary(params);
-      if (res && typeof res === 'object') setSummary(res);
+      if (res?.success) setSummary(res.data);
     }
   };
 
@@ -46,14 +46,14 @@ export default function ExpensesTab() {
       const res = await window.api.posRecordExpense({
         amount: amt, source: expenseForm.source, notes: expenseForm.notes, cashierId: user?.id || 1,
       });
-      if (res) {
+      if (res?.success) {
         setShowExpense(false);
         setExpenseForm({ amount: '', source: CATEGORIES[0], notes: '' });
         setToast({ type: 'success', message:'Expense recorded successfully!' });
         await load();
         setTimeout(() => setToast(null), 3000);
       } else {
-        setToast({ type: 'error', message: 'Failed to record expense. Please try again.' });
+        setToast({ type: 'error', message: res?.error || 'Failed to record expense. Please try again.' });
         setTimeout(() => setToast(null), 4000);
       }
     } catch (err) {

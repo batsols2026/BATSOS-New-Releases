@@ -34,7 +34,7 @@ export default function CashierPerformance() {
 
   const columns = [
     {
-      key: 'cashier_name', label: 'Cashier',
+      key: 'cashier_name', label: 'Staff',
       render: v => (
         <div className="flex items-center gap-2">
           <div className="w-7 h-7 rounded-full bg-brand-600/30 border border-brand-500/30 flex items-center justify-center text-xs font-bold text-brand-300">
@@ -69,7 +69,7 @@ export default function CashierPerformance() {
     <div className="space-y-5 animate-slide-up">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 className="text-lg font-semibold text-slate-100">Cashier Performance</h2>
+          <h2 className="text-lg font-semibold text-slate-100">Staff Sales Performance</h2>
           <p className="text-xs text-surface-400 mt-0.5">{data.length} cashiers in selected period</p>
         </div>
         <DateRangePicker value={range} onChange={setRange} />
